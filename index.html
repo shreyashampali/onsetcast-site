@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monsoon onset forecasts over India: final models</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>Probabilistic monsoon onset forecasts over India</h1>
+    <p class="lede">The OnsetCast models compared with evolving expectations and the blended model,
+      on leave-one-year-out forecasts of 2000–2025.</p>
+    <div class="controls" role="group" aria-label="Model selection">
+      <label>Temporal resolution
+        <select id="selTemporal">
+          <option value="weekly">Weekly (4 weeks + later)</option>
+          <option value="daily">Daily (28 days + later)</option>
+        </select>
+      </label>
+      <label>Spatial resolution
+        <select id="selSpatial"></select>
+      </label>
+      <nav class="jump" aria-label="Sections">
+        <a href="#skill">Skill</a><a href="#reliability">Reliability</a><a href="#weekmatrix">Probabilistic confusion matrix</a><a href="#explorer">Forecast explorer</a>
+      </nav>
+    </div>
+    <p class="scope" id="scope"></p>
+    <div class="legend" id="legend" aria-label="Models"></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="skill">
+    <h2>Skill</h2>
+    <p class="note">All init dates of the season, standard protocol.
+      Brier and ranked-probability skill scores are measured against the static KDE climatology, which sits
+      on the zero line; higher is better. AUC is one-vs-rest over all forecast bins.
+      2010 is dropped because of ambiguous IMD rainfall information for that year.<span id="skillDrop2020" hidden> 2020 is also dropped at 2°: the 2° IMD rainfall and onset dates of that year disagree with the 0.25° ones.</span></p>
+    <div class="tablewrap"><table id="skillTable"></table></div>
+    <p class="note" id="skillStar" hidden>* Trained with only AIFS input.</p>
+    <h3>By year</h3>
+    <div class="grid3" id="skillYear"></div>
+    <h3 id="winTitle">By lead of the observed onset</h3>
+    <div class="grid3" id="skillWindow"></div>
+  </section>
+
+  <section id="reliability">
+    <h2>Reliability</h2>
+    <p class="note">Pooled over all init dates, cells and forecast bins.
+      Each point is one tenth of the forecast probabilities: their mean against how often the onset fell in
+      that bin. A reliable forecast lies on the diagonal. The bars show how often each probability is issued
+      (scaled to the tallest bar).</p>
+    <div class="gridrel" id="relPooled"></div>
+  </section>
+
+  <section id="weekmatrix">
+    <h2>Probabilistic confusion matrix</h2>
+    <p class="note">Did the model expect the onset in the week it actually came?
+      Each row collects the forecasts for which the onset really arrived in that week (last row: later than week 4).
+      The numbers across a row show how the model, on average, spread its probability over weeks 1–4 and later; they add up to 1.
+      The outlined cell is the correct week: the higher its number, the better. All init dates of the season.<span id="wmDaily"></span></p>
+    <div class="controls">
+      <label>Years <select id="selWmYears"></select></label>
+    </div>
+    <p class="note wmmarks" id="wmMarks" hidden></p>
+    <p class="note wmdiag" id="wmDiag" hidden></p>
+    <div class="gridwm" id="wmGrid"></div>
+  </section>
+
+  <section id="explorer">
+    <h2>Forecast explorer</h2>
+    <p class="note">The map shows the Brier skill score in every cell: blue where the chosen model beats the
+      reference, red where it is worse. Move the pointer over a cell to see the models' forecasts for the
+      chosen init date beside the observed onset; click to keep the window open.</p>
+    <div class="controls pinbar" id="explorerBar">
+      <label class="slide">Year <output id="outYear"></output>
+        <input id="selYear" type="range" min="0" max="0" step="1" value="0">
+      </label>
+      <label class="slide wide">Init date <output id="outDate"></output>
+        <input id="selDate" type="range" min="0" max="0" step="1" value="0">
+      </label>
+      <label>Skill of <select id="selModel"></select></label>
+      <label>against <select id="selRef"></select></label>
+      <label>scored over
+        <select id="selOver">
+          <option value="date">this init date</option>
+          <option value="year">all init dates of the year</option>
+          <option value="all">all years</option>
+        </select>
+      </label>
+      <span class="mok" id="mokInfo"></span>
+    </div>
+    <div class="mapcard single">
+      <h4 id="mapTitle"></h4>
+      <div class="scale">
+        <span id="rampLo"></span><span class="ramp" id="ramp"></span><span id="rampHi"></span>
+        <span class="key">red = worse than the reference, grey = level, blue = better</span>
+        <span class="key" id="keyDone"><i class="sw sw-done"></i>onset before the init date (not scored)</span>
+        <span class="key"><i class="sw sw-none"></i>no score</span>
+      </div>
+      <canvas id="map"></canvas>
+    </div>
+    <p class="note" id="mapStatus" role="status"></p>
+  </section>
+</main>
+
+<footer class="wrap">
+  <p>Observed onset: IMD gridded rainfall with the rule-based onset definition. Init dates: every Monday
+    and Thursday from May 1 to July 31. Every model on a page is scored on the same cells and years.</p>
+</footer>
+
+<div id="tip" class="tip" hidden></div>
+<div id="cellWin" class="cellwin" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

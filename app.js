@@ -1,0 +1,691 @@
+/* Monsoon onset forecasts: skill charts, reliability diagrams, the probabilistic confusion matrix
+   and the forecast explorer. */
+'use strict';
+
+const STYLE = {
+  ee:     { color: '#00b894', marker: 'circle',   dash: '' },
+  blend:  { color: '#f47230', marker: 'triangle', dash: '' },
+  blend2: { color: '#6a4ce2', marker: 'diamond',  dash: '5 3' },
+  final:  { color: '#257de0', marker: 'square',   dash: '' },
+  test:   { color: '#c2255c', marker: 'diamond',  dash: '5 3' },
+};
+/* diverging: red = worse than the reference, grey = level, blue = better */
+const DIV = ['#8f1a1b', '#dc3c3d', '#f3a7a7', '#efefef', '#9dc8f7', '#338ced', '#0e3d7e'];
+/* colour-scale limits; the daily Brier skill scores are small (pooled 0.02), so its pooled maps get a narrower scale */
+const CLIPS = { weekly: { date: 1, year: 0.5, all: 0.3 }, daily: { date: 1, year: 0.2, all: 0.08 } };
+const CLIP = new Proxy({}, { get: (_, k) => CLIPS[S.meta.temporal][k] });
+const COL_DONE = '#cfd2d7';
+const INDIA = { lon0: 66.5, lon1: 98.5, lat0: 6.0, lat1: 38.5 };
+const VIEW = INDIA;   // every data set on the same all-India view
+const KX = Math.cos(22 * Math.PI / 180);
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const $ = id => document.getElementById(id);
+const S = {
+  ds: null, meta: null, skill: null, rel: null, india: null,
+  year: null, date: null, model: 'final', ref: 'clim', over: 'date', fc: null, fcKey: null, bsY: null,
+  cellIndex: null, hover: -1, pinned: false, canvases: [],
+};
+const cache = { json: new Map(), fc: new Map() };
+/* always ask the server whether a data file changed: a rebuilt data set next to a browser-cached
+   older file of another shape gives wrong numbers without any error */
+const FRESH = { cache: 'no-cache' };
+
+/* ------------------------------------------------------------------ utils */
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function fmt(v, nd = 3) { return v == null || !isFinite(v) ? '–' : v.toFixed(nd); }
+function fmtN(n) { return n == null ? '–' : n.toLocaleString('en-US'); }
+function parseYmd(s) { return new Date(Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8))); }
+function dayLabel(d, withYear) { return d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()] + (withYear ? ' ' + d.getUTCFullYear() : ''); }
+function onsetDate(year, offset) { return new Date(Date.UTC(year, 3, 30) + offset * 864e5); }
+function initOffset(ymd) { return Math.round((parseYmd(ymd) - Date.UTC(+ymd.slice(0, 4), 3, 30)) / 864e5); }
+
+async function getJson(path) {
+  if (!cache.json.has(path)) {
+    cache.json.set(path, fetch(path, FRESH).then(r => { if (!r.ok) throw new Error(path + ': ' + r.status); return r.json(); }));
+  }
+  return cache.json.get(path);
+}
+
+async function getForecast(ds, ymd) {
+  const key = ds + '/' + ymd;
+  if (!cache.fc.has(key)) {
+    cache.fc.set(key, (async () => {
+      const r = await fetch('data/' + ds + '/f/' + ymd + '.bin.gz', FRESH);
+      if (!r.ok) throw new Error('forecast ' + key + ': ' + r.status);
+      let buf = new Uint8Array(await r.arrayBuffer());
+      if (buf[0] === 0x1f && buf[1] === 0x8b) {   // not already decoded by the server
+        const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+        buf = new Uint8Array(await new Response(stream).arrayBuffer());
+      }
+      return buf;
+    })());
+  }
+  return cache.fc.get(key);
+}
+
+function markerPath(kind, x, y, r) {
+  if (kind === 'square') return `M${x - r},${y - r}h${2 * r}v${2 * r}h${-2 * r}z`;
+  if (kind === 'triangle') return `M${x},${y - r * 1.2}L${x + r * 1.1},${y + r * 0.9}L${x - r * 1.1},${y + r * 0.9}z`;
+  if (kind === 'diamond') return `M${x},${y - r * 1.3}L${x + r * 1.3},${y}L${x},${y + r * 1.3}L${x - r * 1.3},${y}z`;
+  return `M${x - r},${y}a${r},${r} 0 1,0 ${2 * r},0a${r},${r} 0 1,0 ${-2 * r},0z`;
+}
+
+function legendSwatch(key) {
+  const st = STYLE[key];
+  return `<svg width="30" height="12" aria-hidden="true"><line x1="1" y1="6" x2="29" y2="6" stroke="${st.color}" stroke-width="2" stroke-dasharray="${st.dash}"/>` +
+    `<path d="${markerPath(st.marker, 15, 6, 3.6)}" fill="${st.color}" stroke="#fff" stroke-width="1"/></svg>`;
+}
+
+function niceTicks(lo, hi, n = 5) {
+  const span = (hi - lo) || 1, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * mag;
+  const t = [];
+  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-6; v += step) t.push(+v.toFixed(10));
+  return { t, step };
+}
+function tickFmt(step) { const nd = Math.max(0, Math.min(4, -Math.floor(Math.log10(step) + 1e-9))); return v => v.toFixed(nd); }
+
+/* ---------------------------------------------------------------- tooltip */
+
+const tip = $('tip');
+function showTip(html, x, y) {
+  tip.innerHTML = html; tip.hidden = false;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, x + 14)) + 'px';
+  tip.style.top = Math.max(6, (y + h + 20 > window.innerHeight ? y - h - 12 : y + 14)) + 'px';
+}
+function hideTip() { tip.hidden = true; }
+
+/* ------------------------------------------------------------- line chart */
+
+/* opt: {cats, series:[{key,label,vals}], zero, zeroLabel, xTitle, tickEvery, tipHead(i), nd, vline, hover, W, H} */
+function lineChart(el, opt) {
+  const W = opt.W || 440, H = opt.H || 250, m = { l: 44, r: 12, t: 10, b: opt.xTitle ? 42 : 26 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b, n = opt.cats.length;
+  let lo = Infinity, hi = -Infinity;
+  for (const s of opt.series) for (const v of s.vals) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  if (!isFinite(lo)) { lo = 0; hi = 1; }
+  if (opt.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  if (opt.min0) lo = 0;
+  const pad = (hi - lo || 0.1) * 0.08;
+  const tk = niceTicks(opt.min0 ? 0 : lo - pad, hi + pad, 5);
+  const y0 = Math.min(opt.min0 ? 0 : lo - pad, tk.t[0]), y1 = Math.max(hi + pad, tk.t[tk.t.length - 1]);
+  const X = i => m.l + (n === 1 ? pw / 2 : pw * (i + 0.5) / n);
+  const Y = v => m.t + ph * (1 - (v - y0) / (y1 - y0));
+  const tf = tickFmt(tk.step);
+  let g = '';
+  for (const t of tk.t) g += `<line class="gridl" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${tf(t)}</text>`;
+  g += `<line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${m.t + ph}" y2="${m.t + ph}"/>`;
+  const every = opt.tickEvery || 1;
+  opt.cats.forEach((c, i) => { if (c && (opt.lastTick ? (i === n - 1 || (i % every === 0 && n - 1 - i >= every)) : i % every === 0)) g += `<text x="${X(i)}" y="${m.t + ph + 15}" text-anchor="middle">${esc(c)}</text>`; });
+  if (opt.xTitle) g += `<text x="${m.l + pw / 2}" y="${H - 6}" text-anchor="middle">${esc(opt.xTitle)}</text>`;
+  if (opt.zero) {
+    g += `<line class="zero" x1="${m.l}" x2="${W - m.r}" y1="${Y(0)}" y2="${Y(0)}"/>`;
+    if (opt.zeroLabel) g += `<text x="${W - m.r - 2}" y="${Y(0) - 4}" text-anchor="end">${esc(opt.zeroLabel)}</text>`;
+  }
+  if (opt.vline != null && opt.vline >= 0 && opt.vline < n) {
+    g += `<line x1="${X(opt.vline)}" x2="${X(opt.vline)}" y1="${m.t}" y2="${m.t + ph}" stroke="#191919" stroke-width="1.5" stroke-dasharray="3 3"/>` +
+      `<text x="${X(opt.vline) + (opt.vline > n * 0.7 ? -5 : 5)}" y="${m.t + 10}" text-anchor="${opt.vline > n * 0.7 ? 'end' : 'start'}" style="fill:#191919">observed</text>`;
+  }
+  const r = opt.markerR == null ? 3.6 : opt.markerR;
+  for (const s of opt.series) {
+    const st = STYLE[s.key];
+    let d = '', pen = false, marks = '';
+    s.vals.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1); pen = true;
+      const alone = s.vals[i - 1] == null && s.vals[i + 1] == null;   // a point no line reaches
+      if (r > 0 || alone || (opt.markLast && i === n - 1)) marks += `<path d="${markerPath(st.marker, X(i), Y(v), r || 3.6)}" fill="${st.color}" stroke="#fff" stroke-width="1"/>`;
+    });
+    g += `<path d="${d}" fill="none" stroke="${st.color}" stroke-width="2" stroke-linejoin="round" stroke-dasharray="${st.dash}"/>` + marks;
+  }
+  g += `<line class="cross" x1="0" x2="0" y1="${m.t}" y2="${m.t + ph}" visibility="hidden"/>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opt.aria || '')}">${g}</svg>`;
+  if (opt.hover === false) return;
+  const svg = el.firstChild, cross = svg.querySelector('.cross');
+  svg.addEventListener('mousemove', ev => {
+    const bb = svg.getBoundingClientRect(), x = (ev.clientX - bb.left) * W / bb.width;
+    const i = Math.max(0, Math.min(n - 1, Math.floor((x - m.l) / pw * n)));
+    cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.setAttribute('visibility', 'visible');
+    let html = `<b>${esc(opt.tipHead ? opt.tipHead(i) : opt.cats[i])}</b>`;
+    for (const s of opt.series) {
+      html += `<div class="row"><i style="background:${STYLE[s.key].color}"></i><span>${esc(s.label)}</span><span>${fmt(s.vals[i], opt.nd || 3)}</span></div>`;
+    }
+    if (opt.tipFoot) html += `<div class="sub">${esc(opt.tipFoot(i))}</div>`;
+    showTip(html, ev.clientX, ev.clientY);
+  });
+  svg.addEventListener('mouseleave', () => { cross.setAttribute('visibility', 'hidden'); hideTip(); });
+}
+
+/* ------------------------------------------------------ reliability chart */
+
+function relChart(el, key, label, d, axMax) {
+  const W = 300, H = 290, m = { l: 40, r: 10, t: 8, b: 40 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const st = STYLE[key];
+  const X = v => m.l + pw * v / axMax, Y = v => m.t + ph * (1 - v / axMax);
+  const tk = niceTicks(0, axMax, 4), tf = tickFmt(tk.step);
+  let g = `<defs><clipPath id="clip-${el.id}"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath></defs>`;
+  const hmax = Math.max(1, ...d.hist.filter(h => h[0] < axMax).map(h => h[2]));
+  let bars = '';
+  for (const [a, b, c] of d.hist) {
+    if (a >= axMax || !c) continue;
+    const hgt = ph * c / hmax, x = X(a), w = Math.max(0.5, X(Math.min(b, axMax)) - x - (pw * (b - a) / axMax > 4 ? 1 : 0));
+    bars += `<rect x="${x.toFixed(1)}" y="${(m.t + ph - hgt).toFixed(1)}" width="${w.toFixed(1)}" height="${hgt.toFixed(1)}" fill="${st.color}" opacity="0.22"/>`;
+  }
+  g += `<g clip-path="url(#clip-${el.id})">${bars}</g>`;
+  for (const t of tk.t) {
+    g += `<line class="gridl" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${tf(t)}</text>` +
+      `<text x="${X(t)}" y="${m.t + ph + 15}" text-anchor="middle">${tf(t)}</text>`;
+  }
+  g += `<line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${m.t + ph}" y2="${m.t + ph}"/><line class="axis" x1="${m.l}" x2="${m.l}" y1="${m.t}" y2="${m.t + ph}"/>`;
+  g += `<line class="zero" x1="${X(0)}" y1="${Y(0)}" x2="${X(axMax)}" y2="${Y(axMax)}"/>`;
+  g += `<text x="${m.l + pw / 2}" y="${H - 6}" text-anchor="middle">Forecast probability</text>`;
+  g += `<text transform="translate(11 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle">Observed frequency</text>`;
+  const pts = d.cal.filter(p => p[0] != null && p[1] != null);
+  g += `<g clip-path="url(#clip-${el.id})"><path d="${pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join('')}" fill="none" stroke="${st.color}" stroke-width="2"/></g>`;
+  pts.forEach((p, i) => {
+    if (p[0] > axMax || p[1] > axMax) return;
+    g += `<path d="${markerPath(st.marker, X(p[0]), Y(p[1]), 3.8)}" fill="${st.color}" stroke="#fff" stroke-width="1"/>` +
+      `<circle class="hit" data-i="${i}" cx="${X(p[0])}" cy="${Y(p[1])}" r="11" fill="transparent"/>`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Reliability diagram, ${esc(label)}">${g}</svg>`;
+  el.querySelectorAll('.hit').forEach(c => {
+    c.addEventListener('mousemove', ev => {
+      const p = pts[+c.dataset.i];
+      showTip(`<b>${esc(label)}</b><div class="row"><span>Forecast probability</span><span>${fmt(p[0], 4)}</span></div>` +
+        `<div class="row"><span>Observed frequency</span><span>${fmt(p[1], 4)}</span></div><div class="sub">${fmtN(p[2])} forecast–bin pairs</div>`, ev.clientX, ev.clientY);
+    });
+    c.addEventListener('mouseleave', hideTip);
+  });
+}
+
+function relAxisMax(models) {
+  let mx = 0;
+  for (const k in models) for (const p of models[k].cal) mx = Math.max(mx, p[0] || 0, p[1] || 0);
+  if (mx > 0.6) return 1;
+  const tk = niceTicks(0, mx * 1.08, 4);
+  return tk.t[tk.t.length - 1] + (tk.t[tk.t.length - 1] < mx * 1.02 ? tk.step : 0);
+}
+
+/* ------------------------------------------------------------------ skill */
+
+function windowName(label) {
+  if (S.meta.temporal !== 'weekly') return label === 'Later' ? 'Later' : label;
+  const mm = /^(\d+)–(\d+)$/.exec(label);
+  return mm ? 'Week ' + (+mm[2] / 7) : 'Later';
+}
+
+function renderLegend() {
+  $('legend').innerHTML = S.meta.models.map(mo => `<span>${legendSwatch(mo.key)}${esc(mo.label)}</span>`).join('') +
+    `<span><svg width="30" height="12" aria-hidden="true"><line x1="1" y1="6" x2="29" y2="6" stroke="#8d929b" stroke-dasharray="4 3"/></svg>Static climatology (skill reference)</span>`;
+}
+
+/* the pooled table of a set of models: {reference, models: {key: {aggregate}}} */
+function skillTableRows(reference, data, models) {
+  let bRpss = null;
+  for (const mo of models) { const v = data[mo.key].aggregate.rpss; if (v != null && (bRpss == null || v > bRpss)) bRpss = v; }
+  let rows = `<tr><th>Model</th><th>BSS</th><th>RPSS</th><th>AUC</th><th>Forecasts scored</th></tr>`;
+  rows += `<tr class="ref"><td>${esc(reference.label)} (reference)</td><td>0</td><td>0</td><td>${fmt(reference.auc, 3)}</td><td>${fmtN(reference.n)}</td></tr>`;
+  for (const mo of models) {
+    const a = data[mo.key].aggregate;
+    rows += `<tr class="${a.rpss === bRpss ? 'best' : ''}"><td><span class="dot" style="background:${STYLE[mo.key].color}"></span>${esc(mo.label)}${mo.star ? '*' : ''}</td>` +
+      `<td>${fmt(a.bss, 3)}</td><td>${fmt(a.rpss, 3)}</td><td>${fmt(a.auc, 3)}</td><td>${fmtN(a.n)}</td></tr>`;
+  }
+  return rows;
+}
+
+function renderSkill() {
+  const sk = S.skill, models = S.meta.models;
+  $('skillTable').innerHTML = skillTableRows(sk.reference, sk.models, models);
+  $('skillStar').hidden = !models.some(mo => mo.star);
+  $('skillDrop2020').hidden = S.meta.years.includes(2020);
+
+  const yrs = [];
+  for (let y = sk.years[0]; y <= sk.years[sk.years.length - 1]; y++) yrs.push(y);
+  const metrics = [['bss', 'Brier skill score', true], ['rpss', 'RPS skill score', true], ['auc', 'AUC', false]];
+  $('skillYear').innerHTML = metrics.map((mt, i) => `<div class="card"><h4>${mt[1]} <small>↑ higher is better</small></h4><div id="sy${i}"></div></div>`).join('');
+  $('skillWindow').innerHTML = metrics.map((mt, i) => `<div class="card"><h4>${mt[1]} <small>↑ higher is better</small></h4><div id="sw${i}"></div></div>`).join('');
+  const wins = sk.models[models[0].key].windows;
+  $('winTitle').textContent = S.meta.temporal === 'weekly'
+    ? 'By the week the observed onset fell in' : 'By lead of the observed onset (days after the init date)';
+  metrics.forEach((mt, i) => {
+    lineChart($('sy' + i), {
+      cats: yrs.map(y => y == null ? '' : String(y)), tickEvery: 4, lastTick: true, zero: mt[2], aria: mt[1] + ' by year',
+      series: models.map(mo => ({ key: mo.key, label: mo.label, vals: yrs.map(y => { const p = y == null ? null : sk.models[mo.key].per_year[y]; return p ? p[mt[0]] : null; }) })),
+      tipHead: j => yrs[j] == null ? '–' : String(yrs[j]),
+      tipFoot: j => {
+        const p = yrs[j] == null ? null : sk.models[models[0].key].per_year[yrs[j]];
+        return p ? fmtN(p.n) + ' forecasts' : 'year not scored';
+      },
+    });
+    lineChart($('sw' + i), {
+      cats: wins.map(w => windowName(w.label)), zero: mt[2], aria: mt[1] + ' by onset window',
+      xTitle: S.meta.temporal === 'weekly' ? '' : 'Observed onset, days after the init date',
+      series: models.map(mo => ({ key: mo.key, label: mo.label, vals: sk.models[mo.key].windows.map(w => w[mt[0]]) })),
+      tipHead: j => (S.meta.temporal === 'weekly' ? '' : 'Days ') + windowName(wins[j].label),
+      tipFoot: j => fmtN(wins[j].n) + ' forecasts',
+    });
+  });
+}
+
+function renderReliability() {
+  const models = S.meta.models, rel = S.rel;
+  const ax = relAxisMax(rel.pooled);
+  $('relPooled').innerHTML = models.map(mo => `<div class="card"><h4>${esc(mo.label)}</h4><div id="rp-${mo.key}"></div></div>`).join('');
+  for (const mo of models) relChart($('rp-' + mo.key), mo.key, mo.label, rel.pooled[mo.key], ax);
+}
+
+/* ------------------------------------------------------ onset-week matrix */
+
+function wmOptions() {
+  const all = S.wm.years.map(String);
+  const opts = [['all', all[0] + '–' + all[all.length - 1] + ', all years pooled']].concat(all.map(y => [y, y]));
+  $('selWmYears').innerHTML = opts.map(o => `<option value="${o[0]}">${esc(o[1])}</option>`).join('');
+  $('selWmYears').value = 'all';
+  $('wmDaily').textContent = S.meta.temporal === 'daily' ? ' The daily probabilities are summed to weeks.' : '';
+}
+
+/* the years in which OnsetCast is behind the blend: the
+   cells [row, column] (1-based) that show where it loses, and the line that explains them */
+const WM_LATE = 'for onsets in weeks 3 and 4 it leaves more probability on “later” than the blend (too late), and for week-3 onsets less on week 3 itself.';
+const WM_MARKS = {
+  daily_0p25: {
+    only: 'the only years it is behind (2002, 2020, 2025)',
+    2002: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blend, so it calls the onset too early during the long wait.' },
+    2020: { cells: [[3, 5], [4, 5], [3, 3]], why: WM_LATE },
+    2025: { cells: [[3, 5], [4, 5], [3, 3]], why: WM_LATE },
+  },
+  weekly_0p25: {
+    2002: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blend, so it calls the onset too early during the long wait.' },
+    2004: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blend, so it calls the onset too early.' },
+    2024: { cells: [[5, 5], [3, 3]], why: 'it is behind on the Brier score only (on RPS it is ahead): for onsets later than week 4 it leaves less probability on “later” than the blend (too early), and for week-3 onsets slightly less on week 3 itself.' },
+    2025: { cells: [[3, 5], [4, 5]], why: 'for onsets in weeks 3 and 4 it leaves more probability on “later” than the blend (too late).' },
+  },
+};
+
+function renderWeekMatrix() {
+  const sel = $('selWmYears').value;
+  const mark = (WM_MARKS[S.ds] || {})[sel] || null;
+  const marked = (w, b) => !!mark && mark.cells.some(c => c[0] === w + 1 && c[1] === b + 1);
+  $('wmMarks').hidden = !mark;
+  $('wmMarks').textContent = mark ? 'Red squares: where OnsetCast loses to the blend in ' + sel + (WM_MARKS[S.ds].only ? ', ' + WM_MARKS[S.ds].only : '') + '. In ' + sel + ' ' + mark.why + ' Compare the same cells in the blend’s panel.' : '';
+  const yis = S.wm.years.map((y, i) => [String(y), i]).filter(p => sel === 'all' || p[0] === sel).map(p => p[1]);
+  const cols = ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Later'];
+  const mats = [];
+  for (const mo of S.meta.models) {
+    const d = S.wm.models[mo.key];
+    if (!d) continue;
+    const nr = d.n[0].length, n = Array(nr).fill(0), sum = n.map(() => [0, 0, 0, 0, 0]);
+    for (const yi of yis) for (let w = 0; w < nr; w++) { n[w] += d.n[yi][w]; for (let b = 0; b < 5; b++) sum[w][b] += d.sum[yi][w][b]; }
+    if (n.some(v => v > 0)) mats.push({ mo, n, p: sum.map((r, w) => r.map(v => n[w] ? v / n[w] : NaN)) });
+  }
+  const vmax = Math.max(0.01, ...mats.flatMap(m => m.p.flat().filter(isFinite)));
+  // the other years: how much probability each model puts on the observed week (the diagonal)
+  const fin = mats.find(m => m.mo.key === 'final'), rest = mats.filter(m => m.mo.key !== 'final');
+  let diagNote = '';
+  if (!mark && fin && rest.length) {
+    const onDiag = m => { let a = 0, t = 0; m.p.forEach((r, w) => { if (m.n[w]) { a += r[w] * m.n[w]; t += m.n[w]; } }); return a / t; };
+    const f = onDiag(fin), others = rest.map(m => `${m.mo.label} ${onDiag(m).toFixed(3)}`).join(', ');
+    const where = sel === 'all' ? 'Over all years' : 'In ' + sel;
+    diagNote = rest.every(m => f > onDiag(m))
+      ? `${where} OnsetCast puts more weight on the diagonal than the other models: on average ${f.toFixed(3)} of its probability falls in the observed week (${others}).`
+      : `${where} OnsetCast does not put the most weight on the diagonal: on average ${f.toFixed(3)} of its probability falls in the observed week (${others}).`;
+  }
+  $('wmDiag').hidden = !diagNote;
+  $('wmDiag').textContent = diagNote;
+  const cell = (v, diag, red) => {
+    if (!isFinite(v)) return '<td class="na">–</td>';
+    const t = v / vmax, mix = (a, b) => Math.round(a + (b - a) * t);
+    return `<td${red ? ' class="mark"' : diag ? ' class="diag"' : ''} style="background:rgb(${mix(247, 14)},${mix(250, 61)},${mix(255, 126)});color:${t > 0.5 ? '#fff' : '#191919'}">${v.toFixed(3)}</td>`;
+  };
+  $('wmGrid').innerHTML = mats.map(m => `<div class="card"><h4><span class="dot" style="background:${STYLE[m.mo.key].color}"></span>${esc(m.mo.label)}</h4>
+    <table class="heat"><thead><tr><th>Observed onset in</th>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${
+    m.p.map((r, w) => `<tr><th>${w < 4 ? 'Week ' + (w + 1) : 'Later'}<small>${fmtN(m.n[w])} forecasts</small></th>${r.map((v, b) => cell(v, b === w, m.mo.key === 'final' && marked(w, b))).join('')}</tr>`).join('')
+    }</tbody></table></div>`).join('') || '<p class="note">No forecasts for this selection.</p>';
+}
+
+/* --------------------------------------------------------------- explorer */
+
+async function getBin(path) {
+  const r = await fetch(path, FRESH);
+  if (!r.ok) throw new Error(path + ': ' + r.status);
+  let buf = new Uint8Array(await r.arrayBuffer());
+  if (buf[0] === 0x1f && buf[1] === 0x8b) {   // not already decoded by the server
+    const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+    buf = new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+  return buf;
+}
+
+function nWin() { return S.meta.n_bins - 2; }                 // 4 weeks or 28 days
+function nCells() { return S.meta.lat.length; }
+function srcIndex(key) { return key === 'clim' ? S.meta.models.length : S.meta.models.findIndex(mo => mo.key === key); }
+function srcLabel(key) { return key === 'clim' ? 'Static climatology' : S.meta.models.find(mo => mo.key === key).label; }
+
+function rawProb(m, c, b) {
+  const v = S.fc[(m * nCells() + c) * S.meta.n_bins + b];
+  return v === 255 ? null : (v / 254) * (v / 254);
+}
+/* Brier score of source k (models, then the climatology) at cell c for the loaded init date */
+function bsDate(k, c) {
+  const o = S.meta.models.length * nCells() * S.meta.n_bins + 2 * (k * nCells() + c);
+  const v = S.fc[o] | (S.fc[o + 1] << 8);
+  return v === 65535 ? null : v / 65534 * 2;
+}
+/* mean Brier score of source k at cell c over one year (yi) or all years (yi < 0: the
+   leave-one-year-out years, without the extra years) */
+function bsPooled(k, c, yi) {
+  const Y = S.meta.years.length, C = nCells(), xs = S.meta.extra_years || [];
+  let sum = 0, n = 0;
+  for (let y = (yi < 0 ? 0 : yi); y < (yi < 0 ? Y : yi + 1); y++) {
+    if (yi < 0 && xs.includes(S.meta.years[y])) continue;
+    sum += S.bsY.sum[(k * Y + y) * C + c]; n += S.bsY.cnt[(k * Y + y) * C + c];
+  }
+  return n ? sum / n : null;
+}
+function cellBss(c) {
+  const k = srcIndex(S.model), r = srcIndex(S.ref);
+  let a, b;
+  if (S.over === 'date') { a = bsDate(k, c); b = bsDate(r, c); }
+  else { const yi = S.over === 'year' ? S.meta.years.indexOf(+S.year) : -1; a = bsPooled(k, c, yi); b = bsPooled(r, c, yi); }
+  if (a == null || b == null) return null;
+  if (b < 1e-9) return a < 1e-9 ? 0 : -Infinity;
+  return 1 - a / b;
+}
+function leadOf(c) {   // days from the init date to the observed onset; null = no record
+  const o = S.meta.onset[S.year][c];
+  return o < 0 ? null : o - initOffset(S.date);
+}
+function divColor(v, clip) {
+  const x = (Math.max(-clip, Math.min(clip, v)) / clip + 1) / 2 * (DIV.length - 1);
+  const i = Math.min(DIV.length - 2, Math.floor(x)), f = x - i, a = DIV[i], b = DIV[i + 1];
+  const ch = k => Math.round(parseInt(a.slice(k, k + 2), 16) * (1 - f) + parseInt(b.slice(k, k + 2), 16) * f);
+  return `rgb(${ch(1)},${ch(3)},${ch(5)})`;
+}
+
+function mapTitle() {
+  const over = S.over === 'date' ? 'the forecast of ' + dayLabel(parseYmd(S.date), true)
+    : S.over === 'year' ? 'all init dates of ' + S.year
+      : 'all init dates of ' + ((S.meta.extra_years || []).length ? 'the leave-one-year-out years' : 'all years');
+  $('mapTitle').textContent = `Brier skill score of ${srcLabel(S.model)} against ${srcLabel(S.ref).replace(/^S/, 's')}, ${over}`;
+  const clip = CLIP[S.over];
+  $('rampLo').textContent = '≤ −' + clip; $('rampHi').textContent = '≥ +' + clip;
+  $('keyDone').hidden = S.over !== 'date';
+}
+
+function buildExplorer() {
+  const me = S.meta;
+  if (!me.years.includes(+S.year)) S.year = String(me.years.includes(2019) ? 2019 : me.years[me.years.length - 1]);
+  $('selYear').max = me.years.length - 1;   // the slider holds the index: the scored years have gaps
+  $('selYear').value = me.years.indexOf(+S.year);
+  $('outYear').textContent = S.year;
+  const keys = me.models.map(mo => mo.key);
+  if (!keys.includes(S.model)) S.model = 'final';
+  if (S.ref !== 'clim' && !keys.includes(S.ref)) S.ref = 'clim';
+  $('selModel').innerHTML = me.models.map(mo => `<option value="${mo.key}">${esc(mo.label)}</option>`).join('');
+  $('selModel').value = S.model;
+  fillRefs();
+  $('selOver').value = S.over;
+  $('ramp').style.background = `linear-gradient(to right, ${DIV.join(',')})`;
+  S.canvases = [$('map')];
+  S.cellIndex = new Map();
+  me.lat.forEach((la, c) => S.cellIndex.set(Math.round(la / me.cell_deg) + '_' + Math.round(me.lon[c] / me.cell_deg), c));
+  fillDates();
+}
+
+function fillRefs() {
+  const opts = [['clim', 'Static climatology']].concat(S.meta.models.filter(mo => mo.key !== S.model).map(mo => [mo.key, mo.label]));
+  if (!opts.some(o => o[0] === S.ref)) S.ref = 'clim';
+  $('selRef').innerHTML = opts.map(o => `<option value="${o[0]}">${esc(o[1])}</option>`).join('');
+  $('selRef').value = S.ref;
+}
+
+function showDate() {
+  $('selDate').value = S.meta.dates[S.year].indexOf(S.date);
+  $('outDate').textContent = dayLabel(parseYmd(S.date));
+}
+
+function fillDates() {
+  const ds = S.meta.dates[S.year];
+  if (!ds.includes(S.date)) {
+    // keep the same day of the season when the year changes, else mid-June
+    const want = S.date ? S.date.slice(4) : '0610';
+    S.date = ds.reduce((best, d) => Math.abs(+d.slice(4) - +want) < Math.abs(+best.slice(4) - +want) ? d : best, ds[0]);
+  }
+  $('selDate').max = ds.length - 1;
+  showDate();
+  const mk = S.meta.mok[S.year];
+  $('mokInfo').textContent = (mk ? 'Onset over Kerala in ' + S.year + ': ' + dayLabel(parseYmd(mk)) : '') +
+    ((S.meta.extra_years || []).includes(+S.year) ? ' · outside the leave-one-year-out years' : '');
+  loadForecast();
+}
+
+async function loadForecast() {
+  const key = S.ds + '/' + S.date;
+  S.fcKey = key;
+  $('mapStatus').textContent = 'Loading forecasts…';
+  try {
+    const buf = await getForecast(S.ds, S.date);
+    if (S.fcKey !== key) return;
+    S.fc = buf;
+    $('mapStatus').textContent = '';
+    drawMaps();
+    if (S.wantCell != null) {   // a cell named in the link: open its window, pinned
+      const c = S.wantCell, bb = $('map').getBoundingClientRect();
+      S.wantCell = null;
+      if (c >= 0 && c < nCells()) {
+        setHover(c, { clientX: bb.left + PX(S.meta.lon[c], bb.width), clientY: bb.top + PY(S.meta.lat[c], bb.height) });
+        S.pinned = true; $('cellWin').classList.add('pinned');
+      }
+    } else if (S.hover >= 0) renderCellWin();
+    saveLink();
+  } catch (e) {
+    if (S.fcKey === key) $('mapStatus').textContent = 'Could not load the forecasts of this init date (' + e.message + ').';
+  }
+}
+
+function sizeCanvas(cv) {
+  const w = cv.clientWidth, h = Math.round(w * (VIEW.lat1 - VIEW.lat0) / ((VIEW.lon1 - VIEW.lon0) * KX));
+  const dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px';
+  }
+  return { w, h, dpr };
+}
+const PX = (lon, w) => (lon - VIEW.lon0) / (VIEW.lon1 - VIEW.lon0) * w;
+const PY = (lat, h) => (VIEW.lat1 - lat) / (VIEW.lat1 - VIEW.lat0) * h;
+
+function cellAt(cv, ev) {
+  const bb = cv.getBoundingClientRect();
+  const lon = VIEW.lon0 + (ev.clientX - bb.left) / bb.width * (VIEW.lon1 - VIEW.lon0);
+  const lat = VIEW.lat1 - (ev.clientY - bb.top) / bb.height * (VIEW.lat1 - VIEW.lat0);
+  const d = S.meta.cell_deg, c = S.cellIndex.get(Math.round(lat / d) + '_' + Math.round(lon / d));
+  return c == null ? -1 : c;
+}
+
+function drawMaps() {
+  if (!S.fc || !S.bsY) return;
+  mapTitle();
+  const me = S.meta, d = me.cell_deg, nc = nCells(), clip = CLIP[S.over], cv = $('map');
+  const { w, h, dpr } = sizeCanvas(cv), ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const cw = PX(VIEW.lon0 + d, w), chh = PY(VIEW.lat1 - d, h), gap = d >= 1 ? 1 : 0;
+  for (let c = 0; c < nc; c++) {
+    const x = PX(me.lon[c] - d / 2, w), y = PY(me.lat[c] + d / 2, h);
+    let col = null;
+    if (S.over === 'date') { const lead = leadOf(c); if (lead != null && lead <= 0) col = COL_DONE; }
+    if (col == null) { const v = cellBss(c); if (v != null) col = divColor(v, clip); }
+    if (col == null) {
+      ctx.fillStyle = '#f7f7f8'; ctx.fillRect(x, y, cw + 0.5 - gap, chh + 0.5 - gap);
+      ctx.strokeStyle = '#d9dbe0'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y + chh - gap); ctx.lineTo(x + cw - gap, y); ctx.stroke();
+      continue;
+    }
+    ctx.fillStyle = col; ctx.fillRect(x, y, cw + 0.5 - gap, chh + 0.5 - gap);
+  }
+  if (S.india) {
+    ctx.strokeStyle = '#4a4d52'; ctx.lineWidth = 0.9; ctx.lineJoin = 'round';
+    for (const ring of S.india) {
+      ctx.beginPath();
+      ring.forEach((pt, i) => i ? ctx.lineTo(PX(pt[0], w), PY(pt[1], h)) : ctx.moveTo(PX(pt[0], w), PY(pt[1], h)));
+      ctx.stroke();
+    }
+  }
+  if (S.hover >= 0) {
+    const x = PX(me.lon[S.hover] - d / 2, w), y = PY(me.lat[S.hover] + d / 2, h);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.5; ctx.strokeRect(x - 1.5, y - 1.5, cw + 3, chh + 3);
+    ctx.strokeStyle = '#191919'; ctx.lineWidth = 1.5; ctx.strokeRect(x - 1.5, y - 1.5, cw + 3, chh + 3);
+  }
+}
+
+function setHover(c, ev) {
+  const win = $('cellWin');
+  if (c === S.hover && c < 0) return;
+  const changed = c !== S.hover;
+  S.hover = c;
+  if (changed) drawMaps();
+  if (c < 0) { win.hidden = true; return; }
+  if (changed) renderCellWin();
+  win.hidden = false;
+  if (ev) {
+    const w = win.offsetWidth, h = win.offsetHeight;
+    let x = ev.clientX + 18, y = ev.clientY + 18;
+    if (x + w > window.innerWidth - 8) x = ev.clientX - w - 18;
+    if (y + h > window.innerHeight - 8) y = Math.max(8, window.innerHeight - h - 8);
+    win.style.left = Math.max(8, x) + 'px'; win.style.top = y + 'px';
+  }
+}
+
+function renderCellWin() {
+  const me = S.meta, c = S.hover, win = $('cellWin');
+  if (c < 0 || !S.fc) return;
+  const lead = leadOf(c), o = me.onset[S.year][c], W = nWin(), weekly = me.temporal === 'weekly';
+  let obs;
+  if (o < 0) obs = 'No onset on record for ' + S.year + '.';
+  else {
+    const od = dayLabel(onsetDate(+S.year, o));
+    if (lead <= 0) obs = `Observed onset ${od}: ${lead === 0 ? 'on' : (-lead) + ' day' + (lead === -1 ? '' : 's') + ' before'} this init date (not scored).`;
+    else obs = `Observed onset ${od}: ${lead} day${lead === 1 ? '' : 's'} after this init date (${lead > 28 ? 'later than 28 days' : 'week ' + Math.ceil(lead / 7)}).`;
+  }
+  // weekly: weeks 1-4 and "Later"; daily: days 1-28 and "Later", one line through all of them
+  const cats = [];
+  for (let b = 1; b <= W; b++) cats.push(weekly ? 'Week ' + b : String(b));
+  cats.push('Later');
+  const series = me.models.map((mo, mi) => {
+    const vals = [];
+    for (let b = 1; b <= W; b++) vals.push(rawProb(mi, c, b));
+    vals.push(rawProb(mi, c, W + 1));
+    return { key: mo.key, label: mo.label, vals };
+  });
+  let vline = null;
+  if (lead != null && lead > 0) vline = lead > 28 ? cats.length - 1 : (weekly ? Math.ceil(lead / 7) - 1 : lead - 1);
+  const v = cellBss(c);
+  const onMap = `<p>On the map: ${v == null ? 'no value' : 'BSS ' + (isFinite(v) ? fmt(v, 2) : 'below −' + CLIP[S.over])}.</p>`;
+  const la = me.lat[c], lo = me.lon[c], nd = me.cell_deg < 1 ? 2 : 0;
+  win.classList.toggle('daily', !weekly);
+  win.innerHTML = `<h5>${la.toFixed(nd)}°N, ${lo.toFixed(nd)}°E · init ${dayLabel(parseYmd(S.date), true)}</h5><p>${esc(obs)}</p>` +
+    `<div id="cellChart"></div>${onMap}`;
+  lineChart($('cellChart'), {
+    cats, series, vline, hover: false, min0: true, W: weekly ? 340 : 400, H: 190, markerR: weekly ? 3.6 : 0,
+    tickEvery: weekly ? 1 : 3, lastTick: true, markLast: true, xTitle: weekly ? '' : 'Onset day after the init date (probability per day), and later than 28 days',
+    aria: 'Forecast probabilities of the models at this cell',
+  });
+}
+
+/* ------------------------------------------------------------------- boot */
+
+function spatialOptions() {
+  const t = $('selTemporal').value, sel = $('selSpatial'), prev = sel.value;
+  const opts = t === 'daily' ? [['0p25', '0.25°']] : [['0p25', '0.25°'], ['2x2', '2°']];
+  sel.innerHTML = opts.map(o => `<option value="${o[0]}">${o[1]}</option>`).join('');
+  if (opts.some(o => o[0] === prev)) sel.value = prev;
+}
+
+async function loadDataset() {
+  const ds = $('selTemporal').value + '_' + $('selSpatial').value;
+  $('scope').textContent = 'Loading…';
+  const [meta, skill, rel, india, bsBuf, wm] = await Promise.all([
+    getJson('data/' + ds + '/meta.json'), getJson('data/' + ds + '/skill.json'),
+    getJson('data/' + ds + '/reliability.json'), getJson('data/india.json'), getBin('data/' + ds + '/bs_years.bin.gz'),
+    getJson('data/' + ds + '/weekmatrix.json'),
+  ]);
+  S.ds = ds; S.meta = meta; S.skill = skill; S.rel = rel; S.india = india; S.wm = wm;
+  const n = (meta.models.length + 1) * meta.years.length * meta.lat.length;
+  if (bsBuf.length !== 6 * n) throw new Error('bs_years.bin.gz does not fit meta.json (' + bsBuf.length + ' bytes, expected ' + 6 * n + '): reload the page without the cache');
+  S.bsY = { sum: new Float32Array(bsBuf.buffer.slice(0, 4 * n)), cnt: new Uint16Array(bsBuf.buffer.slice(4 * n, 6 * n)) };
+  S.fc = null; S.hover = -1; S.pinned = false; $('cellWin').hidden = true; $('cellWin').classList.remove('pinned');
+  $('scope').textContent = meta.title + ': ' + meta.scope + '.';
+  renderLegend(); renderSkill(); renderReliability(); wmOptions(); renderWeekMatrix(); buildExplorer();
+}
+
+function saveLink() {
+  const q = new URLSearchParams({ t: $('selTemporal').value, s: $('selSpatial').value, year: S.year, date: S.date.slice(4), model: S.model, ref: S.ref, over: S.over });
+  if (S.pinned && S.hover >= 0) q.set('cell', S.hover);
+  history.replaceState(null, '', '?' + q + location.hash);
+}
+
+function step(dir) {
+  const ds = S.meta.dates[S.year], i = ds.indexOf(S.date) + dir;
+  if (i < 0 || i >= ds.length) return;
+  S.date = ds[i]; showDate(); loadForecast();
+}
+
+function fail(e) { $('scope').textContent = 'Could not load the data: ' + e.message; console.error(e); }
+function redraw() { drawMaps(); if (S.hover >= 0) renderCellWin(); saveLink(); }
+
+{
+  const cv = $('map');
+  cv.addEventListener('mousemove', ev => { if (!S.pinned) setHover(cellAt(cv, ev), ev); });
+  cv.addEventListener('mouseleave', () => { if (!S.pinned) setHover(-1); });
+  cv.addEventListener('click', ev => {
+    const c = cellAt(cv, ev);
+    if (S.pinned) { S.pinned = false; setHover(c, ev); if (c >= 0) S.pinned = true; }
+    else if (c >= 0) { S.pinned = true; }
+    $('cellWin').classList.toggle('pinned', S.pinned);
+    saveLink();
+  });
+}
+/* a click anywhere but the map, the forecast window itself or a control closes a pinned window */
+document.addEventListener('click', ev => {
+  if (!S.pinned || ev.target.closest('#map, #cellWin, .controls, select, input, label')) return;
+  S.pinned = false; $('cellWin').classList.remove('pinned'); setHover(-1); saveLink();
+});
+$('selTemporal').addEventListener('change', () => { spatialOptions(); loadDataset().catch(fail); });
+$('selSpatial').addEventListener('change', () => loadDataset().catch(fail));
+$('selYear').addEventListener('input', ev => { S.year = String(S.meta.years[+ev.target.value]); $('outYear').textContent = S.year; fillDates(); });
+$('selDate').addEventListener('input', ev => { S.date = S.meta.dates[S.year][+ev.target.value]; showDate(); loadForecast(); });
+$('selModel').addEventListener('change', ev => { S.model = ev.target.value; fillRefs(); redraw(); });
+$('selRef').addEventListener('change', ev => { S.ref = ev.target.value; redraw(); });
+$('selWmYears').addEventListener('change', renderWeekMatrix);
+$('selOver').addEventListener('change', ev => { S.over = ev.target.value; redraw(); });
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape' && S.pinned) { S.pinned = false; $('cellWin').classList.remove('pinned'); setHover(-1); }
+  if (/^(SELECT|INPUT|TEXTAREA)$/.test(document.activeElement.tagName)) return;   // a focused slider steps itself
+  if (ev.key === 'ArrowLeft') step(-1);
+  if (ev.key === 'ArrowRight') step(1);
+});
+/* the explorer's controls stick just under the page header, whatever its height */
+{
+  const top = document.querySelector('header.top');
+  const setTop = () => document.documentElement.style.setProperty('--top-h', top.offsetHeight + 'px');
+  new ResizeObserver(setTop).observe(top);
+  setTop();
+}
+let resizeTimer = null;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawMaps, 120); });
+
+{
+  const q = new URLSearchParams(location.search);
+  if (['daily', 'weekly'].includes(q.get('t'))) $('selTemporal').value = q.get('t');
+  spatialOptions();
+  if ([...$('selSpatial').options].some(o => o.value === q.get('s'))) $('selSpatial').value = q.get('s');
+  if (q.get('year')) S.year = q.get('year');
+  if (q.get('year') && /^\d{4}$/.test(q.get('date') || '')) S.date = q.get('year') + q.get('date');
+  if (/^(ee|blend|blend2|final|test)$/.test(q.get('model') || '')) S.model = q.get('model');
+  if (/^(clim|ee|blend|blend2|final|test)$/.test(q.get('ref') || '')) S.ref = q.get('ref');
+  if (/^(date|year|all)$/.test(q.get('over') || '')) S.over = q.get('over');
+  if (/^\d+$/.test(q.get('cell') || '')) S.wantCell = +q.get('cell');
+}
+loadDataset().catch(fail);
