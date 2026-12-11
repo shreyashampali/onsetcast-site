@@ -21,10 +21,10 @@ header.top {
   position: sticky; top: 0; z-index: 20; background: rgba(255, 255, 255, .96);
   border-bottom: 1px solid var(--border); padding: 12px 0 8px;
 }
-h1 { font-size: 21px; margin: 0; }
-h2 { font-size: 19px; margin: 34px 0 6px; scroll-margin-top: 190px; }
-section { scroll-margin-top: 170px; }
-h3 { font-size: 15px; margin: 22px 0 8px; }
+h1 { font-size: 30px; line-height: 1.25; margin: 0; }
+h2 { font-size: 24px; margin: 34px 0 6px; scroll-margin-top: calc(var(--top-h, 120px) + 20px); }
+section { scroll-margin-top: var(--top-h, 120px); }
+h3 { font-size: 17px; margin: 22px 0 8px; }
 .lede { margin: 2px 0 10px; color: var(--text-2); }
 .note { color: var(--text-2); max-width: 900px; margin: 4px 0 12px; font-size: 14px; }
 .scope { margin: 8px 0 4px; font-size: 13px; color: var(--text-2); }
@@ -104,7 +104,7 @@ svg .cross { stroke: #8d929b; stroke-width: 1; }
 .cellwin th, .cellwin td { padding: 2px 0 2px 10px; border: 0; }
 .cellwin th { font-size: 11px; }
 
-footer { color: var(--text-2); font-size: 13px; padding: 30px 20px 50px; }
+footer { color: var(--text-2); font-size: 13px; padding: 26px 0 44px; margin-top: 40px; background: var(--surface-2); border-top: 1px solid var(--border); }
 
 @media (max-width: 720px) {
   header.top { position: static; }
@@ -150,3 +150,83 @@ table.heat td.na { color: var(--text-2); }
 table.heat td.mark { box-shadow: inset 0 0 0 3px #d42020; }
 .wmmarks { color: #c01818; margin: 10px 0 0; }
 .wmdiag { margin: 10px 0 0; }
+
+/* the introduction above the sticky bar */
+.intro { padding-top: 18px; padding-bottom: 14px; }
+.intro h1 { margin-bottom: 10px; }
+.about { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 6px 28px; }
+.about h3 { margin: 6px 0 4px; }
+.about p { margin: 0; font-size: 14px; color: var(--text-2); }
+.about ol, .about ul { margin: 0 0 6px; padding-left: 20px; font-size: 14px; color: var(--text-2); }
+.about li { margin-bottom: 4px; }
+.about ul { margin: 2px 0; padding-left: 1.1em; }
+.about ul li { margin-bottom: 0; }
+.about a { color: var(--final); text-decoration: none; }
+.about a:hover { text-decoration: underline; }
+.about sup { font-size: 10px; line-height: 0; }
+footer .refs { margin: 28px 0 10px; }
+footer .refs h3 { margin: 0 0 6px; }
+footer .refs ol { margin: 0; padding-left: 20px; font-size: 13px; color: var(--text-2); }
+footer .refs li { margin-bottom: 3px; scroll-margin-top: calc(var(--top-h, 120px) + 20px); }
+footer .refs a { color: var(--final); text-decoration: none; }
+footer .refs a:hover { text-decoration: underline; }
+.note.after { margin-top: 12px; color: var(--text); }
+
+/* forecast maps and the forecast in words */
+#maps .maps { margin-top: 4px; }
+#maps .mapcard canvas { cursor: pointer; }
+#maps .controls button { align-self: end; }
+.sw-place { border: 2px solid #d42020; border-radius: 50%; }
+.say { max-width: 640px; margin-top: 12px; padding: 12px 14px 8px; }
+.say:empty { display: none; }
+.say h4 { font-size: 14px; margin-bottom: 4px; }
+.say p { margin: 4px 0; font-size: 14px; color: var(--text-2); }
+.say p b { color: var(--text); }
+.sayrows { margin: 6px 0 8px; }
+.sayrow { display: grid; grid-template-columns: 12px minmax(120px, 190px) 1fr 76px; align-items: center; gap: 8px; font-size: 14px; padding: 3px 0; }
+.sayrow .dot { width: 10px; height: 10px; border-radius: 50%; }
+.sayrow .bar { height: 12px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+.sayrow .bar i { display: block; height: 100%; border-radius: 3px; }
+.sayrow b { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* the explorer is collapsed until opened */
+#explorerBox > summary { cursor: pointer; margin-top: 34px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+#explorerBox > summary h2 { display: inline; margin: 0 10px 0 4px; }
+#explorerBox > summary span { font-size: 14px; color: var(--text-2); }
+#explorerBox[open] > summary { margin-bottom: 10px; }
+.scope a { color: var(--final); text-decoration: none; }
+.scope sup { font-size: 10px; line-height: 0; }
+.note a { color: var(--final); text-decoration: none; }
+.note a:hover { text-decoration: underline; }
+.about p b { color: var(--text); }
+.about li b { color: var(--text); }
+.about { background: #eef4fb; border: 1px solid #d6e3f3; border-radius: 10px; padding: 12px 20px 16px; }
+.about p, .about ol, .about ul { color: #3d4450; }
+
+/* banner */
+.hero { background: linear-gradient(120deg, #0b3270 0%, #1a5cb0 60%, #2f86d8 100%); color: #fff; padding: 34px 0 26px; }
+.hero h1 { font-size: 34px; line-height: 1.2; margin: 0; color: #fff; }
+.hero .sub { margin: 8px 0 0; font-size: 17px; color: #d9e8fb; max-width: 760px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 18px; margin-top: 22px; max-width: 980px; }
+.stats > div { background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .22); border-radius: 10px; padding: 12px 16px; }
+.stats b { display: block; font-size: 28px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.stats span { display: block; margin-top: 2px; font-size: 13px; color: #d9e8fb; }
+section.intro { padding: 0; margin-top: 30px; }
+.intro.wrap { padding-top: 18px; padding-bottom: 6px; }
+
+/* look: heading typeface, section bands, softer cards, map tint, footer */
+h1, h2, h3, .stats b, .card h4, .mapcard h4 { font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+h2 { margin-top: 26px; letter-spacing: -0.01em; }
+main > section { padding: 6px 0 30px; }
+section.band { background: var(--surface-2); box-shadow: 0 0 0 100vmax var(--surface-2); clip-path: inset(0 -100vmax); }
+.card, .mapcard { border-color: #e6e9ee; border-radius: 12px; box-shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 2px 8px rgba(16, 24, 40, .05); background: var(--surface); }
+.mapcard canvas { border-radius: 8px; }
+.about { gap: 14px; padding: 14px; }
+.about > div { background: #fff; border: 1px solid #d9e5f3; border-radius: 10px; padding: 10px 16px 14px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+.about h3 { display: flex; align-items: center; gap: 8px; }
+.about h3 .ico { color: var(--final); flex: none; }
+.footgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px 40px; }
+footer h3 { margin: 0 0 6px; color: var(--text); }
+footer ul { margin: 0; padding-left: 18px; }
+footer li { margin-bottom: 3px; }
+footer .refs { margin: 0; }

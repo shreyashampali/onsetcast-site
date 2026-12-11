@@ -1,4 +1,4 @@
-/* Monsoon onset forecasts: skill charts, reliability diagrams, the probabilistic confusion matrix
+/* Monsoon onset forecasts: forecast maps, skill charts, reliability diagrams, the probabilistic confusion matrix
    and the forecast explorer. */
 'use strict';
 
@@ -23,7 +23,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const $ = id => document.getElementById(id);
 const S = {
   ds: null, meta: null, skill: null, rel: null, india: null,
-  year: null, date: null, model: 'final', ref: 'clim', over: 'date', fc: null, fcKey: null, bsY: null,
+  year: null, date: null, model: 'final', ref: 'blend', over: 'all', fc: null, fcKey: null, bsY: null,
   cellIndex: null, hover: -1, pinned: false, canvases: [],
 };
 const cache = { json: new Map(), fc: new Map() };
@@ -241,6 +241,14 @@ function renderSkill() {
   $('skillTable').innerHTML = skillTableRows(sk.reference, sk.models, models);
   $('skillStar').hidden = !models.some(mo => mo.star);
   $('skillDrop2020').hidden = S.meta.years.includes(2020);
+  $('winNote').textContent = 'OnsetCast gives sharper, more skilful forecasts than the blended model for onsets in '
+    + (S.meta.spatial === '2x2' ? 'week 1' : 'weeks 1 and 2') + ', and is on par with it for later onsets. Overall this makes OnsetCast’s forecasts more accurate.';
+
+  // the years with an explanation in the matrix section (those OnsetCast is behind the blend in)
+  const lost = Object.keys(WM_MARKS[S.ds] || {}).filter(k => /^[0-9]{4}$/.test(k));
+  $('yearNote').hidden = !lost.length;
+  $('yearNote').innerHTML = lost.length ? 'See the <a href="#weekmatrix">Probabilistic confusion matrix</a> section for why OnsetCast loses to the blended model in '
+    + (lost.length > 1 ? lost.slice(0, -1).join(', ') + ' and ' : '') + lost[lost.length - 1] + '.' : '';
 
   const yrs = [];
   for (let y = sk.years[0]; y <= sk.years[sk.years.length - 1]; y++) yrs.push(y);
@@ -417,7 +425,7 @@ function mapTitle() {
 
 function buildExplorer() {
   const me = S.meta;
-  if (!me.years.includes(+S.year)) S.year = String(me.years.includes(2019) ? 2019 : me.years[me.years.length - 1]);
+  if (!me.years.includes(+S.year)) S.year = String(me.years[0]);
   $('selYear').max = me.years.length - 1;   // the slider holds the index: the scored years have gaps
   $('selYear').value = me.years.indexOf(+S.year);
   $('outYear').textContent = S.year;
@@ -450,8 +458,8 @@ function showDate() {
 function fillDates() {
   const ds = S.meta.dates[S.year];
   if (!ds.includes(S.date)) {
-    // keep the same day of the season when the year changes, else mid-June
-    const want = S.date ? S.date.slice(4) : '0610';
+    // keep the same day of the season when the year changes, else the first init date
+    const want = S.date ? S.date.slice(4) : '0501';
     S.date = ds.reduce((best, d) => Math.abs(+d.slice(4) - +want) < Math.abs(+best.slice(4) - +want) ? d : best, ds[0]);
   }
   $('selDate').max = ds.length - 1;
@@ -497,6 +505,18 @@ function sizeCanvas(cv) {
 const PX = (lon, w) => (lon - VIEW.lon0) / (VIEW.lon1 - VIEW.lon0) * w;
 const PY = (lat, h) => (VIEW.lat1 - lat) / (VIEW.lat1 - VIEW.lat0) * h;
 
+/* a pale tint around the country and the land itself, under the cells */
+function mapBase(ctx, w, h) {
+  ctx.fillStyle = '#e9f1f9'; ctx.fillRect(0, 0, w, h);
+  if (!S.india) return;
+  ctx.fillStyle = '#fdfdfb';
+  for (const ring of S.india) {
+    ctx.beginPath();
+    ring.forEach((pt, i) => i ? ctx.lineTo(PX(pt[0], w), PY(pt[1], h)) : ctx.moveTo(PX(pt[0], w), PY(pt[1], h)));
+    ctx.closePath(); ctx.fill();
+  }
+}
+
 function cellAt(cv, ev) {
   const bb = cv.getBoundingClientRect();
   const lon = VIEW.lon0 + (ev.clientX - bb.left) / bb.width * (VIEW.lon1 - VIEW.lon0);
@@ -511,7 +531,7 @@ function drawMaps() {
   const me = S.meta, d = me.cell_deg, nc = nCells(), clip = CLIP[S.over], cv = $('map');
   const { w, h, dpr } = sizeCanvas(cv), ctx = cv.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
+  ctx.clearRect(0, 0, w, h); mapBase(ctx, w, h);
   const cw = PX(VIEW.lon0 + d, w), chh = PY(VIEW.lat1 - d, h), gap = d >= 1 ? 1 : 0;
   for (let c = 0; c < nc; c++) {
     const x = PX(me.lon[c] - d / 2, w), y = PY(me.lat[c] + d / 2, h);
@@ -526,7 +546,7 @@ function drawMaps() {
     ctx.fillStyle = col; ctx.fillRect(x, y, cw + 0.5 - gap, chh + 0.5 - gap);
   }
   if (S.india) {
-    ctx.strokeStyle = '#4a4d52'; ctx.lineWidth = 0.9; ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#4a4d52'; ctx.lineWidth = 1.2; ctx.lineJoin = 'round';
     for (const ring of S.india) {
       ctx.beginPath();
       ring.forEach((pt, i) => i ? ctx.lineTo(PX(pt[0], w), PY(pt[1], h)) : ctx.moveTo(PX(pt[0], w), PY(pt[1], h)));
@@ -594,6 +614,235 @@ function renderCellWin() {
   });
 }
 
+/* ---------------------------------------------------------- forecast maps */
+
+/* One question per map: how likely is it that the rains set in within the next few weeks?
+   The first map shows where they did (the same colour scale, 0 or 1). */
+const PLACES = [
+  ['Nagpur', 21.15, 79.09], ['Bhopal', 23.26, 77.41], ['Hyderabad', 17.39, 78.49], ['Bengaluru', 12.97, 77.59],
+  ['Pune', 18.52, 73.86], ['Mumbai', 19.08, 72.88], ['Ahmedabad', 23.02, 72.57], ['Kolkata', 22.57, 88.36],
+  ['Patna', 25.59, 85.14], ['Lucknow', 26.85, 80.95], ['Jaipur', 26.91, 75.79], ['Delhi', 28.61, 77.21],
+  ['Thiruvananthapuram', 8.52, 76.94],
+];
+/* five seasons of different kinds, not all the years */
+const VZ_YEARS = [
+  [2013, 'a quick, steady advance', 'The rains reached Kerala on time and moved north quickly and steadily.'],
+  [2023, 'a late start, then a fast sweep', 'The rains reached Kerala a week late, then covered the south and the north almost together.'],
+  [2009, 'an early start, then a long stall', 'The rains reached Kerala early, then stalled for weeks: a drought year.'],
+  [2021, 'quick in the south, a long wait in the north', 'The rains covered the south and the centre quickly, then kept the north waiting into July.'],
+  [2025, 'the earliest start, then a pause', 'The earliest start in the record, then a pause before the advance resumed. OnsetCast is slightly behind the blended model in this year.'],
+];
+const V = { year: '2009', date: null, h: 2, cell: -1, place: 'Nagpur', lat: 21.15, lon: 79.09, fc: null, key: null, timer: null };
+
+function seqColor(t) {   // 0 = almost white, 1 = dark blue
+  const mix = (a, b) => Math.round(a + (b - a) * t);
+  return `rgb(${mix(247, 14)},${mix(250, 61)},${mix(255, 126)})`;
+}
+function vzWeeks() { return V.h + ' week' + (V.h > 1 ? 's' : ''); }
+function vzPct(p) { return p == null ? '–' : p < 0.005 ? 'under 1%' : Math.round(p * 100) + '%'; }
+/* probability of model m at cell c that the onset falls within the next V.h weeks */
+function vzWithin(m, c) {
+  const o = (m * nCells() + c) * S.meta.n_bins, nb = V.h * (S.meta.temporal === 'weekly' ? 1 : 7);
+  let p = 0;
+  for (let b = 1; b <= nb; b++) { const v = V.fc[o + b]; if (v === 255) return null; p += (v / 254) * (v / 254); }
+  return Math.min(1, p);
+}
+function vzLead(c) { const o = S.meta.onset[V.year][c]; return o < 0 ? null : o - initOffset(V.date); }
+function nearestCell(lat, lon) {
+  const me = S.meta, lim = me.cell_deg * 0.75;
+  let best = -1, bd = Infinity;
+  for (let c = 0; c < me.lat.length; c++) {
+    const dy = Math.abs(me.lat[c] - lat), dx = Math.abs(me.lon[c] - lon);
+    if (dy <= lim && dx <= lim && dx + dy < bd) { bd = dx + dy; best = c; }
+  }
+  return best;
+}
+
+function vzPlaces() {
+  const here = PLACES.filter(p => nearestCell(p[1], p[2]) >= 0);
+  if (V.place && !here.some(p => p[0] === V.place)) V.place = null;
+  V.cell = nearestCell(V.lat, V.lon);
+  if (V.cell < 0 && here.length) { V.place = here[0][0]; V.lat = here[0][1]; V.lon = here[0][2]; V.cell = nearestCell(V.lat, V.lon); }
+  const nd = S.meta.cell_deg < 1 ? 2 : 0;
+  $('vzPlace').innerHTML = here.map(p => `<option value="${p[0]}">${p[0]}</option>`).join('') +
+    (V.place || V.cell < 0 ? '' : `<option value="">${S.meta.lat[V.cell].toFixed(nd)}°N, ${S.meta.lon[V.cell].toFixed(nd)}°E (picked on the map)</option>`);
+  $('vzPlace').value = V.place || '';
+}
+
+function buildViz() {
+  const me = S.meta;
+  vzStop();
+  const yrs = VZ_YEARS.filter(y => me.years.includes(y[0]));
+  if (!yrs.some(y => String(y[0]) === V.year)) V.year = String(yrs[0][0]);
+  $('vzYear').innerHTML = yrs.map(y => `<option value="${y[0]}">${y[0]}: ${y[1]}</option>`).join('');
+  $('vzYear').value = V.year;
+  $('vzH').value = V.h;
+  vzPlaces();
+  $('vzRamp').style.background = `linear-gradient(to right, ${seqColor(0)}, ${seqColor(1)})`;
+  const cards = [['obs', 'What happened', '#191919']].concat(me.models.map(mo => [mo.key, mo.label, STYLE[mo.key].color]));
+  $('vzMaps').innerHTML = cards.map(k => `<div class="mapcard"><h4><span class="dot" style="background:${k[2]}"></span>${esc(k[1])}</h4><canvas id="vzc-${k[0]}"></canvas></div>`).join('');
+  for (const k of cards) {
+    const cv = $('vzc-' + k[0]);
+    cv.addEventListener('mousemove', ev => vzTip(cellAt(cv, ev), ev));
+    cv.addEventListener('mouseleave', hideTip);
+    cv.addEventListener('click', ev => {
+      const c = cellAt(cv, ev);
+      if (c < 0) return;
+      V.cell = c; V.place = null; V.lat = me.lat[c]; V.lon = me.lon[c];
+      vzPlaces(); vzDraw(); vzSay();
+    });
+  }
+  vzTexts();
+  vzDates();
+}
+
+function vzTexts() {
+  $('vzH1').textContent = vzWeeks(); $('vzH2').textContent = vzWeeks(); $('vzH3').textContent = vzWeeks();
+}
+function vzShowDate() {
+  $('vzDate').value = S.meta.dates[V.year].indexOf(V.date);
+  $('vzOutDate').textContent = dayLabel(parseYmd(V.date), true);
+}
+function vzDates() {
+  const ds = S.meta.dates[V.year], kind = VZ_YEARS.find(y => String(y[0]) === V.year), mk = S.meta.mok[V.year];
+  $('vzKind').textContent = V.year + ': ' + kind[2] + (mk ? ' Onset over Kerala: ' + dayLabel(parseYmd(mk)) + '.' : '');
+  if (!ds.includes(V.date)) {   // the same day of the season in another year, else 28 May
+    const want = V.date ? V.date.slice(4) : '0528';
+    V.date = ds.reduce((best, d) => Math.abs(+d.slice(4) - +want) < Math.abs(+best.slice(4) - +want) ? d : best, ds[0]);
+  }
+  $('vzDate').max = ds.length - 1;
+  vzShowDate();
+  return vzLoad();
+}
+async function vzLoad() {
+  const key = S.ds + '/' + V.date;
+  V.key = key;
+  try {
+    const buf = await getForecast(S.ds, V.date);
+    if (V.key !== key) return;
+    V.fc = buf;
+    $('vzStatus').textContent = '';
+    vzDraw(); vzSay();
+  } catch (e) {
+    if (V.key === key) $('vzStatus').textContent = 'Could not load the forecasts of this date (' + e.message + ').';
+  }
+}
+
+function vzDraw() {
+  if (!V.fc || V.key !== S.ds + '/' + V.date) return;
+  const me = S.meta, d = me.cell_deg, nc = nCells(), gap = d >= 1 ? 1 : 0, days = V.h * 7;
+  const leads = new Array(nc);
+  for (let c = 0; c < nc; c++) leads[c] = vzLead(c);
+  ['obs'].concat(me.models.map(mo => mo.key)).forEach((k, i) => {
+    const cv = $('vzc-' + k);
+    if (!cv) return;
+    const { w, h, dpr } = sizeCanvas(cv), ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h); mapBase(ctx, w, h);
+    const cw = PX(VIEW.lon0 + d, w), chh = PY(VIEW.lat1 - d, h);
+    for (let c = 0; c < nc; c++) {
+      const x = PX(me.lon[c] - d / 2, w), y = PY(me.lat[c] + d / 2, h), lead = leads[c];
+      let col = null;
+      if (lead != null && lead <= 0) col = COL_DONE;                    // the rains are already here
+      else if (i === 0) { if (lead != null) col = seqColor(lead <= days ? 1 : 0); }
+      else { const p = vzWithin(i - 1, c); if (p != null) col = seqColor(p); }
+      if (col == null) {
+        ctx.fillStyle = '#f7f7f8'; ctx.fillRect(x, y, cw + 0.5 - gap, chh + 0.5 - gap);
+        ctx.strokeStyle = '#d9dbe0'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y + chh - gap); ctx.lineTo(x + cw - gap, y); ctx.stroke();
+        continue;
+      }
+      ctx.fillStyle = col; ctx.fillRect(x, y, cw + 0.5 - gap, chh + 0.5 - gap);
+    }
+    if (S.india) {
+      ctx.strokeStyle = '#4a4d52'; ctx.lineWidth = 1.2; ctx.lineJoin = 'round';
+      for (const ring of S.india) {
+        ctx.beginPath();
+        ring.forEach((pt, j) => j ? ctx.lineTo(PX(pt[0], w), PY(pt[1], h)) : ctx.moveTo(PX(pt[0], w), PY(pt[1], h)));
+        ctx.stroke();
+      }
+    }
+    if (V.cell >= 0) {   // the place of the sentence below the maps
+      const x = PX(me.lon[V.cell], w), y = PY(me.lat[V.cell], h), r = Math.max(5, cw * 0.9);
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.stroke();
+      ctx.strokeStyle = '#d42020'; ctx.lineWidth = 2; ctx.stroke();
+    }
+  });
+}
+
+function vzOutcome(c) {
+  const lead = vzLead(c);
+  if (lead == null) return 'no onset on record this year';
+  const od = dayLabel(onsetDate(+V.year, S.meta.onset[V.year][c]));
+  if (lead <= 0) return 'the rains had already set in (' + od + ')';
+  return 'the rains set in on ' + od + ', ' + lead + ' day' + (lead === 1 ? '' : 's') + ' later';
+}
+
+function vzTip(c, ev) {
+  if (c < 0 || !V.fc) return hideTip();
+  const me = S.meta, nd = me.cell_deg < 1 ? 2 : 0, lead = vzLead(c);
+  let html = `<b>${me.lat[c].toFixed(nd)}°N, ${me.lon[c].toFixed(nd)}°E</b>`;
+  if (lead == null || lead > 0) {
+    html += `<div class="sub">Chance of onset within ${vzWeeks()}</div>`;
+    me.models.forEach((mo, mi) => { html += `<div class="row"><i style="background:${STYLE[mo.key].color}"></i><span>${esc(mo.label)}</span><span>${vzPct(vzWithin(mi, c))}</span></div>`; });
+  }
+  html += `<div class="sub">What happened: ${esc(vzOutcome(c))}. Click to choose this place.</div>`;
+  showTip(html, ev.clientX, ev.clientY);
+}
+
+/* the forecast of the chosen place in words */
+function vzSay() {
+  const el = $('vzSay'), c = V.cell, me = S.meta;
+  if (c < 0 || !V.fc) { el.innerHTML = ''; return; }
+  const nd = me.cell_deg < 1 ? 2 : 0, lead = vzLead(c), days = V.h * 7;
+  const where = (V.place ? 'near ' + esc(V.place) : 'at the place picked on the map') + ` <small>(${me.lat[c].toFixed(nd)}°N, ${me.lon[c].toFixed(nd)}°E)</small>`;
+  let html = `<h4>Forecast made on ${dayLabel(parseYmd(V.date), true)}, ${where}</h4>`;
+  if (lead != null && lead <= 0) {
+    html += `<p>The monsoon rains had already set in here, on ${dayLabel(onsetDate(+V.year, me.onset[V.year][c]))}. Choose an earlier date to see the forecasts.</p>`;
+  } else {
+    const by = dayLabel(new Date(parseYmd(V.date).getTime() + days * 864e5));
+    html += `<p>Chance that the monsoon rains set in within the next ${vzWeeks()} (by ${by}):</p><div class="sayrows">`;
+    me.models.forEach((mo, mi) => {
+      const p = vzWithin(mi, c);
+      html += `<div class="sayrow"><span class="dot" style="background:${STYLE[mo.key].color}"></span><span class="nm">${esc(mo.label)}</span>` +
+        `<span class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%;background:${STYLE[mo.key].color}"></i></span><b>${p == null ? 'no forecast' : vzPct(p)}</b></div>`;
+    });
+    html += '</div>';
+    if (lead == null) html += `<p><b>What happened:</b> no onset is on record here for ${V.year}.</p>`;
+    else {
+      html += `<p><b>What happened:</b> ${esc(vzOutcome(c))}, ${lead <= days ? 'within' : 'after'} the ${vzWeeks()}. ` +
+        (lead <= days ? 'The higher the chance a model gave, the better.' : 'The lower the chance a model gave, the better.') + '</p>';
+    }
+  }
+  el.innerHTML = html;
+}
+
+function vzStop() { if (V.timer != null) clearTimeout(V.timer); V.timer = null; $('vzPlay').textContent = '▶ Play'; }
+async function vzTick() {
+  const ds = S.meta.dates[V.year], i = ds.indexOf(V.date);
+  if (i >= ds.length - 1) return vzStop();
+  V.date = ds[i + 1]; vzShowDate();
+  getForecast(S.ds, ds[Math.min(ds.length - 1, i + 2)]).catch(() => {});   // the next one, ahead of time
+  await vzLoad();
+  if (V.timer != null) V.timer = setTimeout(vzTick, 900);
+}
+function vzStart() {
+  const ds = S.meta.dates[V.year];
+  if (ds.indexOf(V.date) >= ds.length - 1) { V.date = ds[0]; vzShowDate(); vzLoad(); }
+  $('vzPlay').textContent = '❚❚ Pause';
+  V.timer = setTimeout(vzTick, 900);
+}
+$('vzPlay').addEventListener('click', () => { if (V.timer != null) vzStop(); else vzStart(); });
+$('vzYear').addEventListener('change', ev => { vzStop(); V.year = ev.target.value; vzDates(); });
+$('vzDate').addEventListener('input', ev => { vzStop(); V.date = S.meta.dates[V.year][+ev.target.value]; vzShowDate(); vzLoad(); });
+$('vzH').addEventListener('change', ev => { V.h = +ev.target.value; vzTexts(); vzDraw(); vzSay(); });
+$('vzPlace').addEventListener('change', ev => {
+  const p = PLACES.find(q => q[0] === ev.target.value);
+  if (!p) return;
+  V.place = p[0]; V.lat = p[1]; V.lon = p[2];
+  vzPlaces(); vzDraw(); vzSay();
+});
+
 /* ------------------------------------------------------------------- boot */
 
 function spatialOptions() {
@@ -616,8 +865,8 @@ async function loadDataset() {
   if (bsBuf.length !== 6 * n) throw new Error('bs_years.bin.gz does not fit meta.json (' + bsBuf.length + ' bytes, expected ' + 6 * n + '): reload the page without the cache');
   S.bsY = { sum: new Float32Array(bsBuf.buffer.slice(0, 4 * n)), cnt: new Uint16Array(bsBuf.buffer.slice(4 * n, 6 * n)) };
   S.fc = null; S.hover = -1; S.pinned = false; $('cellWin').hidden = true; $('cellWin').classList.remove('pinned');
-  $('scope').textContent = meta.title + ': ' + meta.scope + '.';
-  renderLegend(); renderSkill(); renderReliability(); wmOptions(); renderWeekMatrix(); buildExplorer();
+  $('scope').innerHTML = esc(meta.title + ': ' + meta.scope) + (meta.scope_ref ? `<sup><a href="#ref${meta.scope_ref}">${meta.scope_ref}</a></sup>` : '') + '.';
+  renderLegend(); renderSkill(); renderReliability(); wmOptions(); renderWeekMatrix(); buildExplorer(); buildViz();
 }
 
 function saveLink() {
@@ -673,8 +922,11 @@ document.addEventListener('keydown', ev => {
   new ResizeObserver(setTop).observe(top);
   setTop();
 }
+/* the explorer is closed until asked for: its map is drawn when it opens */
+$('explorerBox').addEventListener('toggle', () => { if ($('explorerBox').open) drawMaps(); });
+document.querySelector('.jump a[href="#explorer"]').addEventListener('click', () => { $('explorerBox').open = true; });
 let resizeTimer = null;
-window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawMaps, 120); });
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { drawMaps(); vzDraw(); }, 120); });
 
 {
   const q = new URLSearchParams(location.search);
@@ -687,5 +939,6 @@ window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer
   if (/^(clim|ee|blend|blend2|final|test)$/.test(q.get('ref') || '')) S.ref = q.get('ref');
   if (/^(date|year|all)$/.test(q.get('over') || '')) S.over = q.get('over');
   if (/^\d+$/.test(q.get('cell') || '')) S.wantCell = +q.get('cell');
+  if (S.wantCell != null || location.hash === '#explorer') $('explorerBox').open = true;
 }
 loadDataset().catch(fail);
