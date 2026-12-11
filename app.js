@@ -297,19 +297,19 @@ function wmOptions() {
 
 /* the years in which OnsetCast is behind the blend: the
    cells [row, column] (1-based) that show where it loses, and the line that explains them */
-const WM_LATE = 'for onsets in weeks 3 and 4 it leaves more probability on “later” than the blend (too late), and for week-3 onsets less on week 3 itself.';
+const WM_LATE = 'for onsets in weeks 3 and 4 it leaves more probability on “later” than the blended model (too late), and for week-3 onsets less on week 3 itself.';
 const WM_MARKS = {
   daily_0p25: {
     only: 'the only years it is behind (2002, 2020, 2025)',
-    2002: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blend, so it calls the onset too early during the long wait.' },
+    2002: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blended model, so it calls the onset too early during the long wait.' },
     2020: { cells: [[3, 5], [4, 5], [3, 3]], why: WM_LATE },
     2025: { cells: [[3, 5], [4, 5], [3, 3]], why: WM_LATE },
   },
   weekly_0p25: {
-    2002: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blend, so it calls the onset too early during the long wait.' },
-    2004: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blend, so it calls the onset too early.' },
-    2024: { cells: [[5, 5], [3, 3]], why: 'it is behind on the Brier score only (on RPS it is ahead): for onsets later than week 4 it leaves less probability on “later” than the blend (too early), and for week-3 onsets slightly less on week 3 itself.' },
-    2025: { cells: [[3, 5], [4, 5]], why: 'for onsets in weeks 3 and 4 it leaves more probability on “later” than the blend (too late).' },
+    2002: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blended model, so it calls the onset too early during the long wait.' },
+    2004: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blended model, so it calls the onset too early.' },
+    2024: { cells: [[5, 5], [3, 3]], why: 'it is behind on the Brier score only (on RPS it is ahead): for onsets later than week 4 it leaves less probability on “later” than the blended model (too early), and for week-3 onsets slightly less on week 3 itself.' },
+    2025: { cells: [[3, 5], [4, 5]], why: 'for onsets in weeks 3 and 4 it leaves more probability on “later” than the blended model (too late).' },
   },
 };
 
@@ -318,7 +318,7 @@ function renderWeekMatrix() {
   const mark = (WM_MARKS[S.ds] || {})[sel] || null;
   const marked = (w, b) => !!mark && mark.cells.some(c => c[0] === w + 1 && c[1] === b + 1);
   $('wmMarks').hidden = !mark;
-  $('wmMarks').textContent = mark ? 'Red squares: where OnsetCast loses to the blend in ' + sel + (WM_MARKS[S.ds].only ? ', ' + WM_MARKS[S.ds].only : '') + '. In ' + sel + ' ' + mark.why + ' Compare the same cells in the blend’s panel.' : '';
+  $('wmMarks').textContent = mark ? 'Red squares: where OnsetCast loses to the blended model in ' + sel + (WM_MARKS[S.ds].only ? ', ' + WM_MARKS[S.ds].only : '') + '. In ' + sel + ' ' + mark.why + ' Compare the same cells in the blended model’s panel.' : '';
   const yis = S.wm.years.map((y, i) => [String(y), i]).filter(p => sel === 'all' || p[0] === sel).map(p => p[1]);
   const cols = ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Later'];
   const mats = [];
