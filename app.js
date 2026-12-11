@@ -247,7 +247,7 @@ function renderSkill() {
   // the years with an explanation in the matrix section (those OnsetCast is behind the blend in)
   const lost = Object.keys(WM_MARKS[S.ds] || {}).filter(k => /^[0-9]{4}$/.test(k));
   $('yearNote').hidden = !lost.length;
-  $('yearNote').innerHTML = lost.length ? 'See the <a href="#weekmatrix">Probabilistic confusion matrix</a> section for why OnsetCast loses to the blended model in '
+  $('yearNote').innerHTML = lost.length ? 'See the <a href="#weekmatrix">Probabilistic Confusion Matrix</a> section for why OnsetCast loses to the blended model in '
     + (lost.length > 1 ? lost.slice(0, -1).join(', ') + ' and ' : '') + lost[lost.length - 1] + '.' : '';
 
   const yrs = [];
