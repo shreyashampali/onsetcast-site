@@ -796,16 +796,20 @@ function vzSay() {
   if (c < 0 || !V.fc) { el.innerHTML = ''; return; }
   const nd = me.cell_deg < 1 ? 2 : 0, lead = vzLead(c), days = V.h * 7;
   const where = (V.place ? 'near ' + esc(V.place) : 'at the place picked on the map') + ` <small>(${me.lat[c].toFixed(nd)}°N, ${me.lon[c].toFixed(nd)}°E)</small>`;
-  let html = `<h4>Forecast made on ${dayLabel(parseYmd(V.date), true)}, ${where}</h4>`;
+  let html = `<h3>One place, one forecast: will the rains set in within the next ${vzWeeks()}?</h3>` +
+    `<h4>Forecast made on ${dayLabel(parseYmd(V.date), true)}, ${where}</h4>`;
   if (lead != null && lead <= 0) {
     html += `<p>The monsoon rains had already set in here, on ${dayLabel(onsetDate(+V.year, me.onset[V.year][c]))}. Choose an earlier date to see the forecasts.</p>`;
   } else {
     const by = dayLabel(new Date(parseYmd(V.date).getTime() + days * 864e5));
-    html += `<p>Chance that the monsoon rains set in within the next ${vzWeeks()} (by ${by}):</p><div class="sayrows">`;
+    const row = (color, name, p, text) => `<div class="sayrow"><span class="dot" style="background:${color}"></span><span class="nm">${esc(name)}</span>` +
+      `<span class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%;background:${color}"></i></span><b>${text}</b></div>`;
+    html += `<p>Each bar is the chance a model gave that the rains set in by ${by}. The first bar is what happened: 100% if they did, 0% if they did not.</p><div class="sayrows">`;
+    const did = lead == null ? null : lead <= days ? 1 : 0;
+    html += row('#191919', 'What happened', did, did == null ? 'no record' : did ? '100%' : '0%');
     me.models.forEach((mo, mi) => {
       const p = vzWithin(mi, c);
-      html += `<div class="sayrow"><span class="dot" style="background:${STYLE[mo.key].color}"></span><span class="nm">${esc(mo.label)}</span>` +
-        `<span class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%;background:${STYLE[mo.key].color}"></i></span><b>${p == null ? 'no forecast' : vzPct(p)}</b></div>`;
+      html += row(STYLE[mo.key].color, mo.label, p, p == null ? 'no forecast' : vzPct(p));
     });
     html += '</div>';
     if (lead == null) html += `<p><b>What happened:</b> no onset is on record here for ${V.year}.</p>`;

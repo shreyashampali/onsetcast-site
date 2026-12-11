@@ -230,3 +230,5 @@ footer h3 { margin: 0 0 6px; color: var(--text); }
 footer ul { margin: 0; padding-left: 18px; }
 footer li { margin-bottom: 3px; }
 footer .refs { margin: 0; }
+.say h3 { margin: 0 0 6px; font-size: 17px; }
+.say h4 { font-weight: 600; color: var(--text-2); }
