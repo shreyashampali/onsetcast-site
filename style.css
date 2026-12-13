@@ -232,3 +232,26 @@ footer li { margin-bottom: 3px; }
 footer .refs { margin: 0; }
 .say h3 { margin: 0 0 6px; font-size: 17px; }
 .say h4 { font-weight: 600; color: var(--text-2); }
+.grp { margin: 6px 0 1px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-2); }
+.sayrows .grp { margin: 8px 0 2px; font-size: 12px; }
+
+/* forecast maps: the observed map apart, the forecasts in one box */
+#vzMaps { display: grid; gap: 12px; align-items: start; }
+.fgroup { border: 1.5px dashed #9db4d3; border-radius: 14px; padding: 6px 10px 10px; background: #f6f9fe; }
+.ogroup { border: 1.5px solid transparent; padding: 6px 0 10px; }
+.gtitle { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-2); margin: 0 2px 6px; }
+.fgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+#vzMaps .mapcard h4 { align-items: flex-start; }
+#vzMaps .mapcard h4 .dot { margin-top: 16px; }
+#vzMaps .mapcard h4 small { display: block; font-size: 11px; font-weight: 500; color: var(--text-2); letter-spacing: .02em; }
+#vzStarNote { margin-top: 8px; }
+@media (max-width: 900px) { #vzMaps { grid-template-columns: 1fr !important; } }
+.ogroup .mapcard { background: #e3f4e8; border-color: #c4e2cd; }
+
+/* the observed map in a box of its own, like the forecasts' */
+.ogroup { border: 1.5px dashed #8fc7a2; border-radius: 14px; padding: 6px 10px 10px; background: #e3f4e8; }
+.ogroup .mapcard { background: transparent; border-color: transparent; box-shadow: none; }
+.fgrid { grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); }
+#vzMaps { align-items: stretch; }
+@media (max-width: 900px) { .fgrid { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); } }
+.ogroup .mapcard { background: var(--surface); border-color: #e6e9ee; box-shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 2px 8px rgba(16, 24, 40, .05); }

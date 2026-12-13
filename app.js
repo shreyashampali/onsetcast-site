@@ -618,12 +618,6 @@ function renderCellWin() {
 
 /* One question per map: how likely is it that the rains set in within the next few weeks?
    The first map shows where they did (the same colour scale, 0 or 1). */
-const PLACES = [
-  ['Nagpur', 21.15, 79.09], ['Bhopal', 23.26, 77.41], ['Hyderabad', 17.39, 78.49], ['Bengaluru', 12.97, 77.59],
-  ['Pune', 18.52, 73.86], ['Mumbai', 19.08, 72.88], ['Ahmedabad', 23.02, 72.57], ['Kolkata', 22.57, 88.36],
-  ['Patna', 25.59, 85.14], ['Lucknow', 26.85, 80.95], ['Jaipur', 26.91, 75.79], ['Delhi', 28.61, 77.21],
-  ['Thiruvananthapuram', 8.52, 76.94],
-];
 /* five seasons of different kinds, not all the years */
 const VZ_YEARS = [
   [2013, 'a quick, steady advance', 'The rains reached Kerala on time and moved north quickly and steadily.'],
@@ -632,7 +626,8 @@ const VZ_YEARS = [
   [2021, 'quick in the south, a long wait in the north', 'The rains covered the south and the centre quickly, then kept the north waiting into July.'],
   [2025, 'the earliest start, then a pause', 'The earliest start in the record, then a pause before the advance resumed. OnsetCast is slightly behind the blended model in this year.'],
 ];
-const V = { year: '2009', date: null, h: 2, cell: -1, place: 'Nagpur', lat: 21.15, lon: 79.09, fc: null, key: null, timer: null };
+const VZ_ROLE = { ee: 'Historical record', blend: 'Operational model', blend2: 'Operational model', final: 'This work' };
+const V = { year: '2009', date: null, h: 2, fc: null, key: null, timer: null };
 
 function seqColor(t) {   // 0 = almost white, 1 = dark blue
   const mix = (a, b) => Math.round(a + (b - a) * t);
@@ -648,27 +643,6 @@ function vzWithin(m, c) {
   return Math.min(1, p);
 }
 function vzLead(c) { const o = S.meta.onset[V.year][c]; return o < 0 ? null : o - initOffset(V.date); }
-function nearestCell(lat, lon) {
-  const me = S.meta, lim = me.cell_deg * 0.75;
-  let best = -1, bd = Infinity;
-  for (let c = 0; c < me.lat.length; c++) {
-    const dy = Math.abs(me.lat[c] - lat), dx = Math.abs(me.lon[c] - lon);
-    if (dy <= lim && dx <= lim && dx + dy < bd) { bd = dx + dy; best = c; }
-  }
-  return best;
-}
-
-function vzPlaces() {
-  const here = PLACES.filter(p => nearestCell(p[1], p[2]) >= 0);
-  if (V.place && !here.some(p => p[0] === V.place)) V.place = null;
-  V.cell = nearestCell(V.lat, V.lon);
-  if (V.cell < 0 && here.length) { V.place = here[0][0]; V.lat = here[0][1]; V.lon = here[0][2]; V.cell = nearestCell(V.lat, V.lon); }
-  const nd = S.meta.cell_deg < 1 ? 2 : 0;
-  $('vzPlace').innerHTML = here.map(p => `<option value="${p[0]}">${p[0]}</option>`).join('') +
-    (V.place || V.cell < 0 ? '' : `<option value="">${S.meta.lat[V.cell].toFixed(nd)}°N, ${S.meta.lon[V.cell].toFixed(nd)}°E (picked on the map)</option>`);
-  $('vzPlace').value = V.place || '';
-}
-
 function buildViz() {
   const me = S.meta;
   vzStop();
@@ -677,20 +651,22 @@ function buildViz() {
   $('vzYear').innerHTML = yrs.map(y => `<option value="${y[0]}">${y[0]}: ${y[1]}</option>`).join('');
   $('vzYear').value = V.year;
   $('vzH').value = V.h;
-  vzPlaces();
   $('vzRamp').style.background = `linear-gradient(to right, ${seqColor(0)}, ${seqColor(1)})`;
-  const cards = [['obs', 'What happened', '#191919']].concat(me.models.map(mo => [mo.key, mo.label, STYLE[mo.key].color]));
-  $('vzMaps').innerHTML = cards.map(k => `<div class="mapcard"><h4><span class="dot" style="background:${k[2]}"></span>${esc(k[1])}</h4><canvas id="vzc-${k[0]}"></canvas></div>`).join('');
+  // [key, name, colour, what kind of source it is, starred: a blend retrained with AIFS-only forecasts]
+  const cards = [['obs', 'True Outcome', '#191919', 'IMD gridded rainfall', false]].concat(
+    me.models.map(mo => [mo.key, mo.label, STYLE[mo.key].color, VZ_ROLE[mo.key] || '', /^blend/.test(mo.key) && !!mo.star]));
+  const card = k => `<div class="mapcard"><h4><span class="dot" style="background:${k[2]}"></span><span><small>${esc(k[3])}</small>${esc(k[1])}${k[4] ? '*' : ''}</span></h4><canvas id="vzc-${k[0]}"></canvas></div>`;
+  // every map the same size: both boxes have 23 px of border and padding, the gaps are 12 px
+  const nf = me.models.length;
+  $('vzMaps').style.setProperty('--n', nf);
+  $('vzMaps').style.gridTemplateColumns = `calc((100% - 46px - ${nf * 12}px) / ${nf + 1} + 23px) minmax(0, 1fr)`;
+  $('vzMaps').innerHTML = `<div class="ogroup"><div class="gtitle">Observed</div>${card(cards[0])}</div>` +
+    `<div class="fgroup"><div class="gtitle">Forecast</div><div class="fgrid">${cards.slice(1).map(card).join('')}</div></div>`;
+  $('vzStarNote').hidden = !cards.some(k => k[4]);
   for (const k of cards) {
     const cv = $('vzc-' + k[0]);
     cv.addEventListener('mousemove', ev => vzTip(cellAt(cv, ev), ev));
     cv.addEventListener('mouseleave', hideTip);
-    cv.addEventListener('click', ev => {
-      const c = cellAt(cv, ev);
-      if (c < 0) return;
-      V.cell = c; V.place = null; V.lat = me.lat[c]; V.lon = me.lon[c];
-      vzPlaces(); vzDraw(); vzSay();
-    });
   }
   vzTexts();
   vzDates();
@@ -722,7 +698,7 @@ async function vzLoad() {
     if (V.key !== key) return;
     V.fc = buf;
     $('vzStatus').textContent = '';
-    vzDraw(); vzSay();
+    vzDraw();
   } catch (e) {
     if (V.key === key) $('vzStatus').textContent = 'Could not load the forecasts of this date (' + e.message + ').';
   }
@@ -744,7 +720,7 @@ function vzDraw() {
       const x = PX(me.lon[c] - d / 2, w), y = PY(me.lat[c] + d / 2, h), lead = leads[c];
       let col = null;
       if (lead != null && lead <= 0) col = COL_DONE;                    // the rains are already here
-      else if (i === 0) { if (lead != null) col = seqColor(lead <= days ? 1 : 0); }
+      else if (i === 0) { if (lead != null) col = seqColor(lead <= days ? 1 : 0); }   // the forecasts' scale, 0 or 1
       else { const p = vzWithin(i - 1, c); if (p != null) col = seqColor(p); }
       if (col == null) {
         ctx.fillStyle = '#f7f7f8'; ctx.fillRect(x, y, cw + 0.5 - gap, chh + 0.5 - gap);
@@ -760,12 +736,6 @@ function vzDraw() {
         ring.forEach((pt, j) => j ? ctx.lineTo(PX(pt[0], w), PY(pt[1], h)) : ctx.moveTo(PX(pt[0], w), PY(pt[1], h)));
         ctx.stroke();
       }
-    }
-    if (V.cell >= 0) {   // the place of the sentence below the maps
-      const x = PX(me.lon[V.cell], w), y = PY(me.lat[V.cell], h), r = Math.max(5, cw * 0.9);
-      ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI);
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 4; ctx.stroke();
-      ctx.strokeStyle = '#d42020'; ctx.lineWidth = 2; ctx.stroke();
     }
   });
 }
@@ -783,42 +753,14 @@ function vzTip(c, ev) {
   const me = S.meta, nd = me.cell_deg < 1 ? 2 : 0, lead = vzLead(c);
   let html = `<b>${me.lat[c].toFixed(nd)}°N, ${me.lon[c].toFixed(nd)}°E</b>`;
   if (lead == null || lead > 0) {
-    html += `<div class="sub">Chance of onset within ${vzWeeks()}</div>`;
+    html += `<div class="sub">Chance of onset within ${vzWeeks()}</div>` +
+      `<div class="row"><i style="background:#191919"></i><span>True Outcome</span><span>${lead == null ? 'no record' : lead <= V.h * 7 ? '100%' : '0%'}</span></div>` +
+      `<div class="grp">Forecast</div>`;
     me.models.forEach((mo, mi) => { html += `<div class="row"><i style="background:${STYLE[mo.key].color}"></i><span>${esc(mo.label)}</span><span>${vzPct(vzWithin(mi, c))}</span></div>`; });
   }
-  html += `<div class="sub">What happened: ${esc(vzOutcome(c))}. Click to choose this place.</div>`;
+  html += `<div class="sub">True Outcome: ${esc(vzOutcome(c))}` + (lead == null || lead <= 0 ? '.'
+    : `, ${lead <= V.h * 7 ? 'within' : 'after'} the ${vzWeeks()}. The ${lead <= V.h * 7 ? 'higher' : 'lower'} the chance a model gave, the better.`) + '</div>';
   showTip(html, ev.clientX, ev.clientY);
-}
-
-/* the forecast of the chosen place in words */
-function vzSay() {
-  const el = $('vzSay'), c = V.cell, me = S.meta;
-  if (c < 0 || !V.fc) { el.innerHTML = ''; return; }
-  const nd = me.cell_deg < 1 ? 2 : 0, lead = vzLead(c), days = V.h * 7;
-  const where = (V.place ? 'near ' + esc(V.place) : 'at the place picked on the map') + ` <small>(${me.lat[c].toFixed(nd)}°N, ${me.lon[c].toFixed(nd)}°E)</small>`;
-  let html = `<h3>One place, one forecast: will the rains set in within the next ${vzWeeks()}?</h3>` +
-    `<h4>Forecast made on ${dayLabel(parseYmd(V.date), true)}, ${where}</h4>`;
-  if (lead != null && lead <= 0) {
-    html += `<p>The monsoon rains had already set in here, on ${dayLabel(onsetDate(+V.year, me.onset[V.year][c]))}. Choose an earlier date to see the forecasts.</p>`;
-  } else {
-    const by = dayLabel(new Date(parseYmd(V.date).getTime() + days * 864e5));
-    const row = (color, name, p, text) => `<div class="sayrow"><span class="dot" style="background:${color}"></span><span class="nm">${esc(name)}</span>` +
-      `<span class="bar"><i style="width:${p == null ? 0 : (p * 100).toFixed(1)}%;background:${color}"></i></span><b>${text}</b></div>`;
-    html += `<p>Each bar is the chance a model gave that the rains set in by ${by}. The first bar is what happened: 100% if they did, 0% if they did not.</p><div class="sayrows">`;
-    const did = lead == null ? null : lead <= days ? 1 : 0;
-    html += row('#191919', 'What happened', did, did == null ? 'no record' : did ? '100%' : '0%');
-    me.models.forEach((mo, mi) => {
-      const p = vzWithin(mi, c);
-      html += row(STYLE[mo.key].color, mo.label, p, p == null ? 'no forecast' : vzPct(p));
-    });
-    html += '</div>';
-    if (lead == null) html += `<p><b>What happened:</b> no onset is on record here for ${V.year}.</p>`;
-    else {
-      html += `<p><b>What happened:</b> ${esc(vzOutcome(c))}, ${lead <= days ? 'within' : 'after'} the ${vzWeeks()}. ` +
-        (lead <= days ? 'The higher the chance a model gave, the better.' : 'The lower the chance a model gave, the better.') + '</p>';
-    }
-  }
-  el.innerHTML = html;
 }
 
 function vzStop() { if (V.timer != null) clearTimeout(V.timer); V.timer = null; $('vzPlay').textContent = '▶ Play'; }
@@ -839,13 +781,7 @@ function vzStart() {
 $('vzPlay').addEventListener('click', () => { if (V.timer != null) vzStop(); else vzStart(); });
 $('vzYear').addEventListener('change', ev => { vzStop(); V.year = ev.target.value; vzDates(); });
 $('vzDate').addEventListener('input', ev => { vzStop(); V.date = S.meta.dates[V.year][+ev.target.value]; vzShowDate(); vzLoad(); });
-$('vzH').addEventListener('change', ev => { V.h = +ev.target.value; vzTexts(); vzDraw(); vzSay(); });
-$('vzPlace').addEventListener('change', ev => {
-  const p = PLACES.find(q => q[0] === ev.target.value);
-  if (!p) return;
-  V.place = p[0]; V.lat = p[1]; V.lon = p[2];
-  vzPlaces(); vzDraw(); vzSay();
-});
+$('vzH').addEventListener('change', ev => { V.h = +ev.target.value; vzTexts(); vzDraw(); });
 
 /* ------------------------------------------------------------------- boot */
 

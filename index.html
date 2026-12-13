@@ -81,9 +81,9 @@
   <section id="maps">
     <h2>Forecasts on the Map</h2>
     <p class="note">Each map answers one question, for a forecast made on the chosen date: how likely is it
-      that the monsoon rains set in within the next <span id="vzH1">2 weeks</span>? The first map shows where
-      they actually did. A good forecast looks like the first map: dark where it is dark, light where it is
-      light. Five seasons of different kinds are shown. Press Play to follow a season.</p>
+      that the monsoon rains set in within the next <span id="vzH1">2 weeks</span>? The first map, True Outcome, shows where
+      they actually did (its card is green). A good forecast looks like that map: dark where it is dark,
+      light where it is light. Five seasons of different kinds are shown. Press Play to follow a season.</p>
     <div class="controls">
       <label>Year <select id="vzYear"></select></label>
       <label class="slide wide">Forecast made on <output id="vzOutDate"></output>
@@ -96,19 +96,17 @@
           <option value="3">3 weeks</option><option value="4">4 weeks</option>
         </select>
       </label>
-      <label>Place <select id="vzPlace"></select></label>
     </div>
     <p class="note after" id="vzKind"></p>
     <div class="scale">
       <span>0%</span><span class="ramp" id="vzRamp"></span><span>100%</span>
-      <span class="key">chance that the rains set in within <span id="vzH2">2 weeks</span> (first map: dark = they did)</span>
+      <span class="key">chance that the rains set in within <span id="vzH2">2 weeks</span> (True Outcome: dark = they did)</span>
       <span class="key"><i class="sw sw-done"></i>rains already set in</span>
       <span class="key"><i class="sw sw-none"></i>no forecast</span>
-      <span class="key"><i class="sw sw-place"></i>the place described below</span>
     </div>
     <div class="maps" id="vzMaps"></div>
-    <div class="card say" id="vzSay" aria-live="polite"></div>
-    <p class="note">Move the pointer over a map to read the chances at any cell; click to choose that place.
+    <p class="note" id="vzStarNote" hidden>* Retrained with AIFS-only forecasts.</p>
+    <p class="note">Move the pointer over a map to read the true outcome and the forecasts at any cell.
       <span hidden id="vzH3"></span></p>
     <p class="note" id="vzStatus" role="status"></p>
   </section>
