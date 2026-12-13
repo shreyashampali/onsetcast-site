@@ -222,6 +222,9 @@ function renderLegend() {
     `<span><svg width="30" height="12" aria-hidden="true"><line x1="1" y1="6" x2="29" y2="6" stroke="#8d929b" stroke-dasharray="4 3"/></svg>Static climatology (skill reference)</span>`;
 }
 
+/* the number, in the list at the bottom of the page, of the paper a model comes from */
+const REF_OF = { ee: 5, blend: 5, blend2: 5 };
+
 /* the pooled table of a set of models: {reference, models: {key: {aggregate}}} */
 function skillTableRows(reference, data, models) {
   let bRpss = null;
@@ -230,7 +233,7 @@ function skillTableRows(reference, data, models) {
   rows += `<tr class="ref"><td>${esc(reference.label)} (reference)</td><td>0</td><td>0</td><td>${fmt(reference.auc, 3)}</td><td>${fmtN(reference.n)}</td></tr>`;
   for (const mo of models) {
     const a = data[mo.key].aggregate;
-    rows += `<tr class="${a.rpss === bRpss ? 'best' : ''}"><td><span class="dot" style="background:${STYLE[mo.key].color}"></span>${esc(mo.label)}${mo.star ? '*' : ''}</td>` +
+    rows += `<tr class="${a.rpss === bRpss ? 'best' : ''}"><td><span class="dot" style="background:${STYLE[mo.key].color}"></span>${esc(mo.label)}${mo.star ? '*' : ''}${REF_OF[mo.key] ? `<span class="cites">[<a href="#ref${REF_OF[mo.key]}">${REF_OF[mo.key]}</a>]</span>` : ''}</td>` +
       `<td>${fmt(a.bss, 3)}</td><td>${fmt(a.rpss, 3)}</td><td>${fmt(a.auc, 3)}</td><td>${fmtN(a.n)}</td></tr>`;
   }
   return rows;
@@ -667,6 +670,7 @@ function buildViz() {
     const cv = $('vzc-' + k[0]);
     cv.addEventListener('mousemove', ev => vzTip(cellAt(cv, ev), ev));
     cv.addEventListener('mouseleave', hideTip);
+    cv.addEventListener('click', ev => vzTip(cellAt(cv, ev), ev));   // a tap, where nothing hovers
   }
   vzTexts();
   vzDates();
@@ -792,6 +796,22 @@ function spatialOptions() {
   if (opts.some(o => o[0] === prev)) sel.value = prev;
 }
 
+/* touch screens: a tap on a map opens the numbers box, a tap anywhere else closes it */
+if (matchMedia('(hover: none)').matches) $('vzHow').textContent = 'Tap any map';
+document.addEventListener('click', ev => { if (!ev.target.closest('#vzMaps canvas, .cites a')) hideTip(); });
+
+/* a reference number shows its entry of the list at the bottom: on hover, and on a tap where nothing hovers */
+function citeTip(a, ev) {
+  const li = document.querySelector(a.getAttribute('href'));
+  if (li) showTip(`<b>[${esc(a.textContent)}]</b> ${esc(li.textContent)}`, ev.clientX, ev.clientY);
+}
+document.addEventListener('mouseover', ev => { const a = ev.target.closest('.cites a'); if (a) citeTip(a, ev); });
+document.addEventListener('mouseout', ev => { if (ev.target.closest('.cites a')) hideTip(); });
+document.addEventListener('click', ev => {
+  const a = ev.target.closest('.cites a');
+  if (a && matchMedia('(hover: none)').matches) { ev.preventDefault(); citeTip(a, ev); }
+});
+
 /* the two rows of buttons stand for the (hidden) selects: the pressed one is the select's value */
 function segSync() {
   for (const [seg, sel] of [['segTemporal', 'selTemporal'], ['segSpatial', 'selSpatial']]) {
@@ -824,7 +844,7 @@ async function loadDataset() {
   if (bsBuf.length !== 6 * n) throw new Error('bs_years.bin.gz does not fit meta.json (' + bsBuf.length + ' bytes, expected ' + 6 * n + '): reload the page without the cache');
   S.bsY = { sum: new Float32Array(bsBuf.buffer.slice(0, 4 * n)), cnt: new Uint16Array(bsBuf.buffer.slice(4 * n, 6 * n)) };
   S.fc = null; S.hover = -1; S.pinned = false; $('cellWin').hidden = true; $('cellWin').classList.remove('pinned');
-  $('scope').innerHTML = esc(meta.title + ': ' + meta.scope) + (meta.scope_ref ? `<sup><a href="#ref${meta.scope_ref}">${meta.scope_ref}</a></sup>` : '') + '.';
+  $('scope').innerHTML = esc(meta.title + ': ' + meta.scope) + (meta.scope_ref ? `<span class="cites">[<a href="#ref${meta.scope_ref}">${meta.scope_ref}</a>]</span>` : '') + '.';
   renderLegend(); renderSkill(); renderReliability(); wmOptions(); renderWeekMatrix(); buildExplorer(); buildViz();
 }
 

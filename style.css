@@ -272,3 +272,8 @@ footer .refs { margin: 0; }
 .seg button[aria-pressed="true"] { background: var(--final); color: #fff; }
 .seg button:disabled { background: #f3f5f8; color: #a9b4c2; cursor: not-allowed; }
 .controls select[hidden] { display: none; }
+
+/* references in the text: [n] at text size, in the link colour */
+.cites { margin-left: 2px; color: var(--final); font-weight: 600; white-space: nowrap; }
+.cites a, .about .cites a, .scope .cites a { color: inherit; text-decoration: none; }
+.cites a:hover { text-decoration: underline; }
