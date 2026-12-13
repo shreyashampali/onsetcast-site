@@ -59,15 +59,20 @@
 <header class="top">
   <div class="wrap">
     <div class="controls" role="group" aria-label="Model selection">
-      <label>Temporal resolution
-        <select id="selTemporal">
+      <div class="pick" role="group" aria-label="Choose the forecast">
+        <b class="pick-lead">Choose the forecast:</b>
+        <div class="seg" id="segTemporal" role="group" aria-label="Temporal resolution">
+          <button type="button" data-v="daily" title="A probability for each of the next 28 days, and later">Daily</button><button type="button" data-v="weekly" title="A probability for each of the next 4 weeks, and later">Weekly</button>
+        </div>
+        <div class="seg" id="segSpatial" role="group" aria-label="Spatial resolution">
+          <button type="button" data-v="0p25" title="Grid cells of 0.25°, about 25 km">0.25°</button><button type="button" data-v="2x2" title="Grid cells of 2°; weekly forecasts only">2°</button>
+        </div>
+        <select id="selTemporal" hidden aria-hidden="true" tabindex="-1">
           <option value="weekly">Weekly (4 weeks + later)</option>
           <option value="daily" selected>Daily (28 days + later)</option>
         </select>
-      </label>
-      <label>Spatial resolution
-        <select id="selSpatial"></select>
-      </label>
+        <select id="selSpatial" hidden aria-hidden="true" tabindex="-1"></select>
+      </div>
       <nav class="jump" aria-label="Sections">
         <a href="#maps">Forecast Maps</a><a href="#skill">Skill</a><a href="#reliability">Reliability</a><a href="#weekmatrix">Probabilistic Confusion Matrix</a><a href="#explorer">Forecast Explorer</a>
       </nav>
@@ -79,11 +84,11 @@
 
 <main class="wrap">
   <section id="maps">
-    <h2>Forecasts on the Map</h2>
+    <h2>Interactive Forecast Maps</h2>
     <p class="note">Each map answers one question, for a forecast made on the chosen date: how likely is it
       that the monsoon rains set in within the next <span id="vzH1">2 weeks</span>? The first map, True Outcome, shows where
       they actually did (its card is green). A good forecast looks like that map: dark where it is dark,
-      light where it is light. Five seasons of different kinds are shown. Press Play to follow a season.</p>
+      light where it is light. Five seasons of different kinds are shown.</p>
     <div class="controls">
       <label>Year <select id="vzYear"></select></label>
       <label class="slide wide">Forecast made on <output id="vzOutDate"></output>
@@ -104,10 +109,11 @@
       <span class="key"><i class="sw sw-done"></i>rains already set in</span>
       <span class="key"><i class="sw sw-none"></i>no forecast</span>
     </div>
+    <p class="hint"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l5 16 2.500-6.500L19 10z"/><path d="M13 13l6 6"/></svg>
+      <span><b>Hover over any map</b> to see the numbers at that cell &nbsp;·&nbsp; <b>Press Play</b> to watch the season</span></p>
     <div class="maps" id="vzMaps"></div>
     <p class="note" id="vzStarNote" hidden>* Retrained with AIFS-only forecasts.</p>
-    <p class="note">Move the pointer over a map to read the true outcome and the forecasts at any cell.
-      <span hidden id="vzH3"></span></p>
+    <span hidden id="vzH3"></span>
     <p class="note" id="vzStatus" role="status"></p>
   </section>
 

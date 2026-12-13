@@ -792,6 +792,25 @@ function spatialOptions() {
   if (opts.some(o => o[0] === prev)) sel.value = prev;
 }
 
+/* the two rows of buttons stand for the (hidden) selects: the pressed one is the select's value */
+function segSync() {
+  for (const [seg, sel] of [['segTemporal', 'selTemporal'], ['segSpatial', 'selSpatial']]) {
+    for (const b of $(seg).querySelectorAll('button')) {
+      b.setAttribute('aria-pressed', String(b.dataset.v === $(sel).value));
+      b.disabled = ![...$(sel).options].some(o => o.value === b.dataset.v);   // no daily 2° forecasts
+    }
+  }
+}
+for (const [seg, sel] of [['segTemporal', 'selTemporal'], ['segSpatial', 'selSpatial']]) {
+  $(seg).addEventListener('click', ev => {
+    const b = ev.target.closest('button');
+    if (!b || b.disabled || $(sel).value === b.dataset.v) return;
+    $(sel).value = b.dataset.v;
+    $(sel).dispatchEvent(new Event('change'));
+    segSync();
+  });
+}
+
 async function loadDataset() {
   const ds = $('selTemporal').value + '_' + $('selSpatial').value;
   $('scope').textContent = 'Loading…';
@@ -881,4 +900,5 @@ window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer
   if (/^\d+$/.test(q.get('cell') || '')) S.wantCell = +q.get('cell');
   if (S.wantCell != null || location.hash === '#explorer') $('explorerBox').open = true;
 }
+segSync();
 loadDataset().catch(fail);
