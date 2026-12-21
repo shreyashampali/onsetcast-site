@@ -100,12 +100,19 @@ function hideTip() { tip.hidden = true; }
 
 /* ------------------------------------------------------------- line chart */
 
-/* opt: {cats, series:[{key,label,vals}], zero, zeroLabel, xTitle, tickEvery, tipHead(i), nd, vline, hover, W, H} */
+/* opt: {cats, series:[{key,label,vals,errs}], zero, zeroLabel, xTitle, tickEvery, tipHead(i), nd, vline, hover, W, H}
+   errs: per point the half-length of an error bar, or null
+   bands: [{from, to, color, opacity}] category indices covered by a coloured band behind the lines */
+const BAND = '#f5c542', BAND_HIND = '#a78bfa';
 function lineChart(el, opt) {
   const W = opt.W || 440, H = opt.H || 250, m = { l: 44, r: 12, t: 10, b: opt.xTitle ? 42 : 26 };
   const pw = W - m.l - m.r, ph = H - m.t - m.b, n = opt.cats.length;
   let lo = Infinity, hi = -Infinity;
-  for (const s of opt.series) for (const v of s.vals) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  for (const s of opt.series) s.vals.forEach((v, i) => {
+    if (v == null) return;
+    const e = (s.errs && s.errs[i]) || 0;
+    lo = Math.min(lo, v - e); hi = Math.max(hi, v + e);
+  });
   if (!isFinite(lo)) { lo = 0; hi = 1; }
   if (opt.zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
   if (opt.min0) lo = 0;
@@ -116,6 +123,10 @@ function lineChart(el, opt) {
   const Y = v => m.t + ph * (1 - (v - y0) / (y1 - y0));
   const tf = tickFmt(tk.step);
   let g = '';
+  for (const b of opt.bands || []) {
+    const half = pw / n / 2, x0 = X(b.from) - half, x1 = X(b.to) + half;
+    g += `<rect x="${x0.toFixed(1)}" y="${m.t}" width="${(x1 - x0).toFixed(1)}" height="${ph}" fill="${b.color}" opacity="${b.opacity}"/>`;
+  }
   for (const t of tk.t) g += `<line class="gridl" x1="${m.l}" x2="${W - m.r}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${m.l - 6}" y="${Y(t) + 4}" text-anchor="end">${tf(t)}</text>`;
   g += `<line class="axis" x1="${m.l}" x2="${W - m.r}" y1="${m.t + ph}" y2="${m.t + ph}"/>`;
   const every = opt.tickEvery || 1;
@@ -135,6 +146,11 @@ function lineChart(el, opt) {
     let d = '', pen = false, marks = '';
     s.vals.forEach((v, i) => {
       if (v == null) { pen = false; return; }
+      const e = s.errs && s.errs[i];
+      if (e) {   // error bar with caps, under the marker
+        const x = X(i).toFixed(1), a = Y(v + e).toFixed(1), b = Y(v - e).toFixed(1);
+        marks += `<path d="M${x},${a}V${b}M${X(i) - 3.5},${a}h7M${X(i) - 3.5},${b}h7" fill="none" stroke="#191919" stroke-width="1.2"/>`;
+      }
       d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ',' + Y(v).toFixed(1); pen = true;
       const alone = s.vals[i - 1] == null && s.vals[i + 1] == null;   // a point no line reaches
       if (r > 0 || alone || (opt.markLast && i === n - 1)) marks += `<path d="${markerPath(st.marker, X(i), Y(v), r || 3.6)}" fill="${st.color}" stroke="#fff" stroke-width="1"/>`;
@@ -151,7 +167,7 @@ function lineChart(el, opt) {
     cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.setAttribute('visibility', 'visible');
     let html = `<b>${esc(opt.tipHead ? opt.tipHead(i) : opt.cats[i])}</b>`;
     for (const s of opt.series) {
-      html += `<div class="row"><i style="background:${STYLE[s.key].color}"></i><span>${esc(s.label)}</span><span>${fmt(s.vals[i], opt.nd || 3)}</span></div>`;
+      html += `<div class="row"><i style="background:${STYLE[s.key].color}"></i><span>${esc(s.label)}</span><span>${fmt(s.vals[i], opt.nd || 3)}${s.errs && s.errs[i] ? ' ± ' + fmt(s.errs[i], opt.nd || 3) : ''}</span></div>`;
     }
     if (opt.tipFoot) html += `<div class="sub">${esc(opt.tipFoot(i))}</div>`;
     showTip(html, ev.clientX, ev.clientY);
@@ -248,7 +264,7 @@ function renderSkill() {
     + (S.meta.spatial === '2x2' ? 'week 1' : 'weeks 1 and 2') + ', and is on par with it for later onsets. Overall this makes OnsetCast’s forecasts more accurate.';
 
   // the years with an explanation in the matrix section (those OnsetCast is behind the blend in)
-  const lost = Object.keys(WM_MARKS[S.ds] || {}).filter(k => /^[0-9]{4}$/.test(k));
+  const lost = Object.keys(WM_MARKS[S.ds] || {}).filter(k => /^[0-9]{4}$/.test(k) && !WM_MARKS[S.ds][k].text);
   $('yearNote').hidden = !lost.length;
   $('yearNote').innerHTML = lost.length ? 'See the <a href="#weekmatrix">Probabilistic Confusion Matrix</a> section for why OnsetCast loses to the blended model in '
     + (lost.length > 1 ? lost.slice(0, -1).join(', ') + ' and ' : '') + lost[lost.length - 1] + '.' : '';
@@ -256,6 +272,25 @@ function renderSkill() {
   const yrs = [];
   for (let y = sk.years[0]; y <= sk.years[sk.years.length - 1]; y++) yrs.push(y);
   const metrics = [['bss', 'Brier skill score', true], ['rpss', 'RPS skill score', true], ['auc', 'AUC', false]];
+  // years in which OnsetCast was trained several times: the point is the mean of the runs, the bar one standard deviation
+  const sb = sk.seed_bars || { years: {} }, sbYears = Object.keys(sb.years).sort();
+  const seedPt = (key, y, m) => (key === sb.model && sb.years[y]) ? sb.years[y][m] : null;
+  $('seedNote').hidden = !sbYears.length;
+  const sbList = (sbYears.length > 1 ? sbYears.slice(0, -1).join(', ') + ' and ' : '') + sbYears[sbYears.length - 1];
+  const hindLast = sbYears.length ? yrs[yrs.indexOf(+sbYears[0]) - 1] : null;
+  $('seedNote').innerHTML = !sbYears.length ? '' : (hindLast == null ? '' : '<b>Hindcast years (' + yrs[0] + '–' + hindLast + '):</b> scored by leave-one-year-out cross validation: each year is forecast by a version of OnsetCast that was trained without it.<br>')
+    + '<b>Forecast scenario (' + sbYears[0] + '–' + sbYears[sbYears.length - 1] + '):</b> in ' + sbList
+    + ' OnsetCast was trained only on the years before the one it forecasts, to simulate a real forecast setup. It was trained ' + sb.n_seeds + ' times from different random starts: its point is the mean of the runs and the bar is ± one standard deviation.';
+  // the forecast years (those with seed runs): a band on the by-year charts and its legend
+  const bandIdx = sbYears.map(y => yrs.indexOf(+y)).filter(i => i >= 0);
+  const f0 = bandIdx.length ? Math.min(...bandIdx) : -1;
+  // the years before them are hindcast years (each forecast by a model that did not train on it)
+  const bands = f0 < 0 ? null : (f0 > 0 ? [{ from: 0, to: f0 - 1, color: BAND_HIND, opacity: 0.13 }] : [])
+    .concat([{ from: f0, to: Math.max(...bandIdx), color: BAND, opacity: 0.22 }]);
+  const sw = (c, o, t) => `<span><svg width="22" height="12" aria-hidden="true"><rect x="0" y="0" width="22" height="12" rx="2" fill="${c}" opacity="${o}"/></svg>${t}</span>`;
+  $('yearLegend').hidden = !bands;
+  $('yearLegend').innerHTML = bands ? (f0 > 0 ? sw(BAND_HIND, 0.3, `Hindcast years (${yrs[0]}–${yrs[f0 - 1]})`) : '')
+    + sw(BAND, 0.45, `Forecast scenario (${sbYears[0]}–${sbYears[sbYears.length - 1]})`) : '';
   $('skillYear').innerHTML = metrics.map((mt, i) => `<div class="card"><h4>${mt[1]} <small>↑ higher is better</small></h4><div id="sy${i}"></div></div>`).join('');
   $('skillWindow').innerHTML = metrics.map((mt, i) => `<div class="card"><h4>${mt[1]} <small>↑ higher is better</small></h4><div id="sw${i}"></div></div>`).join('');
   const wins = sk.models[models[0].key].windows;
@@ -263,8 +298,12 @@ function renderSkill() {
     ? 'By the week the observed onset fell in' : 'By lead of the observed onset (days after the init date)';
   metrics.forEach((mt, i) => {
     lineChart($('sy' + i), {
-      cats: yrs.map(y => y == null ? '' : String(y)), tickEvery: 4, lastTick: true, zero: mt[2], aria: mt[1] + ' by year',
-      series: models.map(mo => ({ key: mo.key, label: mo.label, vals: yrs.map(y => { const p = y == null ? null : sk.models[mo.key].per_year[y]; return p ? p[mt[0]] : null; }) })),
+      cats: yrs.map(y => y == null ? '' : String(y)), tickEvery: 4, lastTick: true, zero: mt[2], aria: mt[1] + ' by year', bands,
+      series: models.map(mo => ({
+        key: mo.key, label: mo.label,
+        vals: yrs.map(y => { const q = seedPt(mo.key, y, mt[0]); if (q) return q[0]; const p = y == null ? null : sk.models[mo.key].per_year[y]; return p ? p[mt[0]] : null; }),
+        errs: yrs.map(y => { const q = seedPt(mo.key, y, mt[0]); return q ? q[1] : null; }),
+      })),
       tipHead: j => yrs[j] == null ? '–' : String(yrs[j]),
       tipFoot: j => {
         const p = yrs[j] == null ? null : sk.models[models[0].key].per_year[yrs[j]];
@@ -299,7 +338,9 @@ function wmOptions() {
 }
 
 /* the years in which OnsetCast is behind the blend: the
-   cells [row, column] (1-based) that show where it loses, and the line that explains them */
+   cells [row, column] (1-based) that show where it loses, and the line that explains them.
+   An entry with "panels" and "text" marks those models' panels and shows its own line (a year
+   explained against another model than the blend); it is not listed as a year lost to the blend */
 const WM_LATE = 'for onsets in weeks 3 and 4 it leaves more probability on “later” than the blended model (too late), and for week-3 onsets less on week 3 itself.';
 const WM_MARKS = {
   daily_0p25: {
@@ -307,6 +348,7 @@ const WM_MARKS = {
     2002: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blended model, so it calls the onset too early during the long wait.' },
     2020: { cells: [[3, 5], [4, 5], [3, 3]], why: WM_LATE },
     2025: { cells: [[3, 5], [4, 5], [3, 3]], why: WM_LATE },
+    2026: { cells: [[5, 5]], panels: ['ee', 'final'], text: 'Red Squares: OnsetCast left less probability on “later” (0.635) than evolving expectations (0.657): it expected the rains sooner than they came.' },
   },
   weekly_0p25: {
     2002: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blended model, so it calls the onset too early during the long wait.' },
@@ -321,7 +363,7 @@ function renderWeekMatrix() {
   const mark = (WM_MARKS[S.ds] || {})[sel] || null;
   const marked = (w, b) => !!mark && mark.cells.some(c => c[0] === w + 1 && c[1] === b + 1);
   $('wmMarks').hidden = !mark;
-  $('wmMarks').textContent = mark ? 'Red squares: where OnsetCast loses to the blended model in ' + sel + (WM_MARKS[S.ds].only ? ', ' + WM_MARKS[S.ds].only : '') + '. In ' + sel + ' ' + mark.why + ' Compare the same cells in the blended model’s panel.' : '';
+  $('wmMarks').textContent = mark && mark.text ? mark.text : mark ? 'Red squares: where OnsetCast loses to the blended model in ' + sel + (WM_MARKS[S.ds].only ? ', ' + WM_MARKS[S.ds].only : '') + '. In ' + sel + ' ' + mark.why + ' Compare the same cells in the blended model’s panel.' : '';
   const yis = S.wm.years.map((y, i) => [String(y), i]).filter(p => sel === 'all' || p[0] === sel).map(p => p[1]);
   const cols = ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Later'];
   const mats = [];
@@ -353,7 +395,7 @@ function renderWeekMatrix() {
   };
   $('wmGrid').innerHTML = mats.map(m => `<div class="card"><h4><span class="dot" style="background:${STYLE[m.mo.key].color}"></span>${esc(m.mo.label)}</h4>
     <table class="heat"><thead><tr><th>Observed onset in</th>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${
-    m.p.map((r, w) => `<tr><th>${w < 4 ? 'Week ' + (w + 1) : 'Later'}<small>${fmtN(m.n[w])} forecasts</small></th>${r.map((v, b) => cell(v, b === w, m.mo.key === 'final' && marked(w, b))).join('')}</tr>`).join('')
+    m.p.map((r, w) => `<tr><th>${w < 4 ? 'Week ' + (w + 1) : 'Later'}<small>${fmtN(m.n[w])} forecasts</small></th>${r.map((v, b) => cell(v, b === w, (mark && mark.panels ? mark.panels.includes(m.mo.key) : m.mo.key === 'final') && marked(w, b))).join('')}</tr>`).join('')
     }</tbody></table></div>`).join('') || '<p class="note">No forecasts for this selection.</p>';
 }
 
@@ -621,13 +663,14 @@ function renderCellWin() {
 
 /* One question per map: how likely is it that the rains set in within the next few weeks?
    The first map shows where they did (the same colour scale, 0 or 1). */
-/* five seasons of different kinds, not all the years */
+/* six seasons of different kinds, not all the years */
 const VZ_YEARS = [
   [2013, 'a quick, steady advance', 'The rains reached Kerala on time and moved north quickly and steadily.'],
   [2023, 'a late start, then a fast sweep', 'The rains reached Kerala a week late, then covered the south and the north almost together.'],
   [2009, 'an early start, then a long stall', 'The rains reached Kerala early, then stalled for weeks: a drought year.'],
   [2021, 'quick in the south, a long wait in the north', 'The rains covered the south and the centre quickly, then kept the north waiting into July.'],
   [2025, 'the earliest start, then a pause', 'The earliest start in the record, then a pause before the advance resumed. OnsetCast is slightly behind the blended model in this year.'],
+  [2026, 'a slow advance', 'The most recent season. The rains reached Kerala a few days late and moved north slowly, reaching most of the centre and the north only around the end of June.'],
 ];
 const VZ_ROLE = { ee: 'Historical record', blend: 'Operational model', blend2: 'Operational model', final: 'This work' };
 const V = { year: '2009', date: null, h: 2, fc: null, key: null, timer: null };

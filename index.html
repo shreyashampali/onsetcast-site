@@ -88,7 +88,7 @@
     <p class="note">Each map answers one question, for a forecast made on the chosen date: how likely is it
       that the monsoon rains set in within the next <span id="vzH1">2 weeks</span>? The first map, True Outcome, shows where
       they actually did (its card is green). A good forecast looks like that map: dark where it is dark,
-      light where it is light. Five seasons of different kinds are shown.</p>
+      light where it is light. Six seasons of different kinds are shown.</p>
     <div class="controls">
       <label>Year <select id="vzYear"></select></label>
       <label class="slide wide">Forecast made on <output id="vzOutDate"></output>
@@ -122,11 +122,14 @@
     <p class="note">Brier and ranked-probability skill scores are measured against the static climatology, which sits
       on the zero line; higher is better. AUC is one-vs-rest over all forecast bins.
       2010 is dropped because of ambiguous IMD rainfall information for that year.<span id="skillDrop2020" hidden> 2020 is also dropped at 2°: the 2° IMD rainfall and onset dates of that year disagree with the 0.25° ones.</span></p>
+    <h3>By year</h3>
+    <div class="legend" id="yearLegend" aria-label="Shaded years" hidden></div>
+    <div class="grid3" id="skillYear"></div>
+    <p class="note after" id="seedNote" hidden></p>
+    <p class="note after" id="yearNote" hidden></p>
+    <h3>All years together</h3>
     <div class="tablewrap"><table id="skillTable"></table></div>
     <p class="note" id="skillStar" hidden>* Trained with only AIFS input.</p>
-    <h3>By year</h3>
-    <div class="grid3" id="skillYear"></div>
-    <p class="note after" id="yearNote" hidden></p>
     <h3 id="winTitle">By lead of the observed onset</h3>
     <div class="grid3" id="skillWindow"></div>
     <p class="note after" id="winNote"></p>

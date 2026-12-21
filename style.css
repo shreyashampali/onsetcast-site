@@ -47,6 +47,9 @@ button:hover, select:hover { border-color: #8d929b; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend svg { flex: none; }
+/* on the heading's line, at the right: above the last (AUC) chart */
+#yearLegend { justify-content: flex-end; margin: -28px 0 10px; }
+#yearLegend[hidden] { display: none; }
 
 .tablewrap { overflow-x: auto; }
 table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
