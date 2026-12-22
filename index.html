@@ -42,17 +42,15 @@
     </div>
     <div>
       <h3><svg class="ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7 15l4-4 3 3 5-7"/></svg>What the results show</h3>
-      <p>OnsetCast is compared with two baselines:</p>
+      <p>Over the monsoon seasons from 2000 to 2026, OnsetCast is more skilful than the operational
+        <b>blended model</b><span class="cites">[<a href="#ref5">5</a>]</span>, a statistical blend of AI weather
+        forecasts with climatology:</p>
       <ul>
-        <li><b>Evolving expectations</b><span class="cites">[<a href="#ref5">5</a>]</span>: the historical record alone,
-          updated as the season goes on.</li>
-        <li><b>Blended model</b><span class="cites">[<a href="#ref5">5</a>]</span>: an operational model, a statistical
-          blend of AI weather forecasts with climatology.</li>
+        <li><b>Higher skill:</b> its Brier skill score is higher by <b>51%</b> (daily) and <b>22%</b> (weekly)
+          at 0.25°, and by <b>21%</b> at 2° (AIFS-only blend).</li>
+        <li><b>In most seasons:</b> it is ahead in 17 (daily) and 19 (weekly) of 26 seasons.</li>
+        <li><b>Where it helps most:</b> onsets one to two weeks ahead.</li>
       </ul>
-      <p>Pooled over the years OnsetCast has the highest skill at every resolution (up to <b>93% improvement</b>
-        over the blended model's Brier skill score at 0.25°, and <b>21%</b> over the AIFS-only blended
-        model's at 2°), and it is
-        ahead of the blended model in most years.</p>
     </div>
   </div>
 </div>
@@ -74,7 +72,7 @@
         <select id="selSpatial" hidden aria-hidden="true" tabindex="-1"></select>
       </div>
       <nav class="jump" aria-label="Sections">
-        <a href="#maps">Forecast Maps</a><a href="#skill">Skill</a><a href="#reliability">Reliability</a><a href="#weekmatrix">Probabilistic Confusion Matrix</a><a href="#explorer">Forecast Explorer</a>
+        <a href="#skill">Skill</a><a href="#maps">Forecast Map</a><a href="#reliability">Reliability</a><a href="#weekmatrix">Probabilistic Confusion Matrix</a><a href="#explorer">Forecast Explorer</a>
       </nav>
     </div>
     <p class="scope" id="scope"></p>
@@ -83,73 +81,160 @@
 </header>
 
 <main class="wrap">
-  <section id="maps">
-    <h2>Interactive Forecast Maps</h2>
-    <p class="note">Each map answers one question, for a forecast made on the chosen date: how likely is it
-      that the monsoon rains set in within the next <span id="vzH1">2 weeks</span>? The first map, True Outcome, shows where
-      they actually did (its card is green). A good forecast looks like that map: dark where it is dark,
-      light where it is light. Six seasons of different kinds are shown.</p>
-    <div class="controls">
-      <label>Year <select id="vzYear"></select></label>
-      <label class="slide wide">Forecast made on <output id="vzOutDate"></output>
-        <input id="vzDate" type="range" min="0" max="0" step="1" value="0">
-      </label>
-      <button id="vzPlay" type="button">&#9654; Play</button>
-      <label>Onset within the next
-        <select id="vzH">
-          <option value="1">1 week</option><option value="2">2 weeks</option>
-          <option value="3">3 weeks</option><option value="4">4 weeks</option>
-        </select>
-      </label>
-    </div>
-    <p class="note after" id="vzKind"></p>
-    <div class="scale">
-      <span>0%</span><span class="ramp" id="vzRamp"></span><span>100%</span>
-      <span class="key">chance that the rains set in within <span id="vzH2">2 weeks</span> (True Outcome: dark = they did)</span>
-      <span class="key"><i class="sw sw-done"></i>rains already set in</span>
-      <span class="key"><i class="sw sw-none"></i>no forecast</span>
-    </div>
-    <p class="hint"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l5 16 2.500-6.500L19 10z"/><path d="M13 13l6 6"/></svg>
-      <span><b id="vzHow">Hover over any map</b> to see the numbers at that cell &nbsp;·&nbsp; <b>Press Play</b> to watch the season</span></p>
-    <div class="maps" id="vzMaps"></div>
-    <p class="note" id="vzStarNote" hidden>* Retrained with AIFS-only forecasts.</p>
-    <span hidden id="vzH3"></span>
-    <p class="note" id="vzStatus" role="status"></p>
-  </section>
-
   <section id="skill" class="band">
     <h2>Skill</h2>
-    <p class="note">Brier and ranked-probability skill scores are measured against the static climatology, which sits
-      on the zero line; higher is better. AUC is one-vs-rest over all forecast bins.
-      2010 is dropped because of ambiguous IMD rainfall information for that year.<span id="skillDrop2020" hidden> 2020 is also dropped at 2°: the 2° IMD rainfall and onset dates of that year disagree with the 0.25° ones.</span></p>
-    <h3>By year</h3>
-    <div class="legend" id="yearLegend" aria-label="Shaded years" hidden></div>
-    <div class="grid3" id="skillYear"></div>
+    <p class="note">On each forecast date, every model gives each grid cell a probability that the rains set in
+      on each of the next 28 days (or in each of the next 4 weeks), and a probability that they set in later.
+      The forecast is then compared with the onset date that was observed. Three scores measure how good these
+      probabilities are; for all three, higher is better.</p>
+    <div class="terms">
+      <div class="card term">
+        <h4>Brier skill score (BSS)</h4>
+        <p>The Brier score is the squared difference between the forecast probabilities and what happened
+          (1 for the day or week of the observed onset, 0 for the others). The skill score compares it with a
+          reference forecast.</p>
+        <p class="range"><b>0</b> no better than the reference &middot; <b>1</b> perfect &middot; <b>below 0</b> worse</p>
+      </div>
+      <div class="card term">
+        <h4>Ranked probability skill score (RPSS)</h4>
+        <p>The same idea, on the ranked probability score, which also counts how far the forecast is from the
+          observed onset: a forecast that is a day off is penalised less than one that is two weeks off.</p>
+        <p class="range"><b>0</b> no better than the reference &middot; <b>1</b> perfect &middot; <b>below 0</b> worse</p>
+      </div>
+      <div class="card term">
+        <h4>AUC <small>area under the ROC curve</small></h4>
+        <p>How well a model separates the days or weeks in which the onset happened from those in which it did
+          not, whatever the size of its probabilities.</p>
+        <p class="range"><b>0.5</b> random guess &middot; <b>1</b> perfect</p>
+      </div>
+    </div>
+    <p class="note">OnsetCast is compared with three baselines:</p>
+    <div class="terms">
+      <div class="card term">
+        <h4>Static climatology</h4>
+        <p>A forecast made from the historical onset dates of the grid cell alone, knowing nothing about the
+          current season. It is the reference of both skill scores, so it sits on the zero line of the
+          charts.</p>
+      </div>
+      <div class="card term">
+        <h4>Evolving expectations<span class="cites">[<a href="#ref5">5</a>]</span></h4>
+        <p>The static climatology, conditioned on the onset not having come by the forecast date: the dates
+          already passed are given zero probability and the rest is rescaled to add up to 1. So the forecast
+          shifts later as the season goes on without an onset. It uses no weather forecast.</p>
+      </div>
+      <div class="card term">
+        <h4>Blended model<span class="cites">[<a href="#ref5">5</a>]</span></h4>
+        <p>An operational model: a statistical blend of the rain forecasts of AI weather models with
+          climatology. It is the model OnsetCast has to beat.</p>
+      </div>
+    </div>
+    <p class="note"><b>Skill by lead time</b> shows the same scores with the forecasts grouped by how far ahead
+      the observed onset was on the forecast date.</p>
+    <p class="note">2010 is dropped because of ambiguous IMD rainfall information for that year.<span id="skillDrop2020" hidden> 2020 is also dropped at 2°: the 2° IMD rainfall and onset dates of that year disagree with the 0.25° ones.</span></p>
+    <div class="skill3">
+      <h3>Skill by year</h3>
+      <div class="legend" id="yearLegend" aria-label="Shaded years"></div>
+      <div class="grid3" id="skillYear"></div>
+      <h3 id="winTitle">Skill by lead time</h3>
+      <div class="legend" aria-hidden="true"></div>
+      <div class="grid3" id="skillWindow"></div>
+      <h3>Interactive forecast viewer</h3>
+      <div class="legend" aria-hidden="true"></div>
+    <div class="mapcard" id="maps">
+      <h4>Where the rains set in</h4>
+      <div class="controls">
+        <label>Year <select id="vzYear"></select></label>
+        <p class="note" id="vzKind"></p>
+        <label>Onset within the next
+          <select id="vzH">
+            <option value="1">1 week</option><option value="2">2 weeks</option>
+            <option value="3">3 weeks</option><option value="4">4 weeks</option>
+          </select>
+        </label>
+        <label class="slide">Forecast made on <output id="vzOutDate"></output>
+          <input id="vzDate" type="range" min="0" max="0" step="1" value="0">
+        </label>
+        <button id="vzPlay" type="button">&#9654; Play</button>
+      </div>
+      <p class="hint"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3l5 16 2.500-6.500L19 10z"/><path d="M13 13l6 6"/></svg>
+        <span><b id="vzHow">Hover over the map</b> to see the chance each model gave</span></p>
+      <div id="vzMaps"><canvas id="vzc-obs"></canvas></div>
+      <div class="scale">
+        <span class="key"><i class="sw sw-yes"></i>rains set in within <span id="vzH2">2 weeks</span> of the date</span>
+        <span class="key"><i class="sw sw-no"></i>later</span>
+        <span class="key"><i class="sw sw-done"></i>already set in</span>
+        <span class="key"><i class="sw sw-none"></i>no record</span>
+      </div>
+      <p class="note" id="vzStatus" role="status"></p>
+    </div>
+    </div>
     <p class="note after" id="seedNote" hidden></p>
-    <p class="note after" id="yearNote" hidden></p>
+    <div class="callouts">
+      <div class="callout">
+        <ul>
+          <li><b><span id="retrainWho">Blended model</span>:</b> retrained from the official code<span class="cites">[<a href="#ref6">6</a>]</span>.</li>
+          <li id="trainNote" hidden><b>Training data:</b> AIFS single v2<span class="cites">[<a href="#ref4">4</a>]</span> forecasts and IMD gridded rainfall data, 1940 to 2025, for both models.</li>
+          <li id="downNote" hidden><b>OnsetCast at 2°:</b> its 0.25° forecasts, downsampled.</li>
+          <li id="gridNote"></li>
+        </ul>
+      </div>
+      <div class="callout" id="winNote"></div>
+      <div class="callout" id="yearNote" hidden></div>
+    </div>
     <h3>All years together</h3>
     <div class="tablewrap"><table id="skillTable"></table></div>
     <p class="note" id="skillStar" hidden>* Trained with only AIFS input.</p>
-    <h3 id="winTitle">By lead of the observed onset</h3>
-    <div class="grid3" id="skillWindow"></div>
-    <p class="note after" id="winNote"></p>
   </section>
 
   <section id="reliability">
     <h2>Reliability</h2>
-    <p class="note">Pooled over all init dates, cells and forecast bins.
-      Each point is one tenth of the forecast probabilities: their mean against how often the onset fell in
-      that bin. A reliable forecast lies on the diagonal. The bars show how often each probability is issued
-      (scaled to the tallest bar).</p>
+    <p class="note">A forecast is reliable when its probabilities can be taken at face value: of all the times it
+      says 30%, the onset should follow about 30% of the time. The diagrams check this for each model, over all
+      forecast dates, grid cells and forecast days or weeks.</p>
+    <div class="terms">
+      <div class="card term">
+        <h4>The points</h4>
+        <p>All forecast probabilities are sorted and split into ten equal groups. Each point is one group: its
+          mean forecast probability (horizontal) against how often the onset really fell on that day or in
+          that week (vertical).</p>
+      </div>
+      <div class="card term">
+        <h4>The diagonal</h4>
+        <p>A perfectly reliable forecast lies on the diagonal. Points below it mean the model is
+          over-confident (the onset comes less often than it says); points above it mean it is
+          under-confident.</p>
+      </div>
+      <div class="card term">
+        <h4>The bars</h4>
+        <p>How often each probability is issued, scaled to the tallest bar. They show where most of the
+          forecasts are, and so which part of the curve matters most.</p>
+      </div>
+    </div>
     <div class="gridrel" id="relPooled"></div>
   </section>
 
   <section id="weekmatrix" class="band">
     <h2>Probabilistic Confusion Matrix</h2>
-    <p class="note">Did the model expect the onset in the week it actually came?
-      Each row collects the forecasts for which the onset really arrived in that week (last row: later than week 4).
-      The numbers across a row show how the model, on average, spread its probability over weeks 1–4 and later; they add up to 1.
-      The outlined cell is the correct week: the higher its number, the better. All init dates of the season.<span id="wmDaily"></span></p>
+    <p class="note">Did the model expect the onset in the week it actually came? An ordinary confusion matrix
+      counts right and wrong answers; this one shows instead how the forecast probability was spread over the
+      weeks, for each week in which the onset really came. All forecast dates of the season are used.<span id="wmDaily"></span></p>
+    <div class="terms">
+      <div class="card term">
+        <h4>The rows</h4>
+        <p>What happened. Each row collects the forecasts for which the onset really arrived in that week
+          after the forecast date (last row: later than week 4).</p>
+      </div>
+      <div class="card term">
+        <h4>The columns</h4>
+        <p>What the model said. The numbers across a row are the probability it gave, on average, to weeks
+          1 to 4 and to &ldquo;later&rdquo;; they add up to 1.</p>
+      </div>
+      <div class="card term">
+        <h4>The outlined cell</h4>
+        <p>The correct week: the higher its number, the better. Probability to its left means the model
+          expected the rains too early; to its right, too late.</p>
+      </div>
+    </div>
     <div class="controls">
       <label>Years <select id="selWmYears"></select></label>
     </div>
@@ -216,6 +301,7 @@
       <li id="ref3">Liu et al., <a href="https://arxiv.org/abs/2201.03545" target="_blank" rel="noopener">A ConvNet for the 2020s</a>, CVPR 2022.</li>
       <li id="ref4">Lang et al., <a href="https://arxiv.org/abs/2406.01465" target="_blank" rel="noopener">AIFS – ECMWF's data-driven forecasting system</a>, 2024; model <a href="https://huggingface.co/ecmwf/aifs-single-2.0" target="_blank" rel="noopener">ecmwf/aifs-single-2.0</a>.</li>
       <li id="ref5">Aitken et al., <a href="https://arxiv.org/abs/2603.07893" target="_blank" rel="noopener">Designing probabilistic AI monsoon forecasts to inform agricultural decision-making</a>, 2026.</li>
+      <li id="ref6">Development Innovation Lab, <a href="https://github.com/DevInnovationLab/monsoon-blending-public" target="_blank" rel="noopener">monsoon-blending-public</a>: code of the blended model, GitHub.</li>
     </ol>
   </div>
   </div>

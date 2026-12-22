@@ -242,31 +242,59 @@ function renderLegend() {
 const REF_OF = { ee: 5, blend: 5, blend2: 5 };
 
 /* the pooled table of a set of models: {reference, models: {key: {aggregate}}} */
-function skillTableRows(reference, data, models) {
+/* In how many years a model beats the blended model, per score: "17 / 23 / 24 of 26".
+   For a year with several training runs the model's value is their mean, as on the by-year charts. */
+function yearsAhead(sk, key, base) {
+  const sb = sk.seed_bars && sk.seed_bars.model === key ? sk.seed_bars.years : {};
+  const val = (k, y, m) => (k === key && sb[y] ? sb[y][m][0] : (sk.models[k].per_year[y] || {})[m]);
+  let n = 0;
+  const wins = ['bss', 'rpss', 'auc'].map((m, mi) => {
+    let w = 0, c = 0;
+    for (const y of sk.years) { const a = val(key, y, m), b = val(base, y, m); if (a != null && b != null) { c++; if (a > b) w++; } }
+    if (!mi) n = c;
+    return w;
+  });
+  return wins.join(' / ') + ' of ' + n;
+}
+
+function skillTableRows(sk, models) {
+  const reference = sk.reference, data = sk.models;
   let bRpss = null;
   for (const mo of models) { const v = data[mo.key].aggregate.rpss; if (v != null && (bRpss == null || v > bRpss)) bRpss = v; }
-  let rows = `<tr><th>Model</th><th>BSS</th><th>RPSS</th><th>AUC</th><th>Forecasts scored</th></tr>`;
-  rows += `<tr class="ref"><td>${esc(reference.label)} (reference)</td><td>0</td><td>0</td><td>${fmt(reference.auc, 3)}</td><td>${fmtN(reference.n)}</td></tr>`;
+  // the blend the others are counted against: the one with the same inputs as OnsetCast where there are two
+  const base = data.blend2 ? 'blend2' : 'blend';
+  const baseLabel = data.blend2 ? (models.find(mo => mo.key === base) || {}).label || 'the blended model' : 'the blended model';
+  let rows = `<tr><th>Model</th><th>BSS</th><th>RPSS</th><th>AUC</th><th>Forecasts scored</th>`
+    + `<th>Years better than ${esc(baseLabel.replace(/^Blended/, 'the blended'))}<br><span class="sub">BSS / RPSS / AUC</span></th></tr>`;
+  rows += `<tr class="ref"><td>${esc(reference.label)} (reference)</td><td>0</td><td>0</td><td>${fmt(reference.auc, 3)}</td><td>${fmtN(reference.n)}</td><td>–</td></tr>`;
   for (const mo of models) {
     const a = data[mo.key].aggregate;
     rows += `<tr class="${a.rpss === bRpss ? 'best' : ''}"><td><span class="dot" style="background:${STYLE[mo.key].color}"></span>${esc(mo.label)}${mo.star ? '*' : ''}${REF_OF[mo.key] ? `<span class="cites">[<a href="#ref${REF_OF[mo.key]}">${REF_OF[mo.key]}</a>]</span>` : ''}</td>` +
-      `<td>${fmt(a.bss, 3)}</td><td>${fmt(a.rpss, 3)}</td><td>${fmt(a.auc, 3)}</td><td>${fmtN(a.n)}</td></tr>`;
+      `<td>${fmt(a.bss, 3)}</td><td>${fmt(a.rpss, 3)}</td><td>${fmt(a.auc, 3)}</td><td>${fmtN(a.n)}</td><td>${mo.key === base ? '–' : yearsAhead(sk, mo.key, base)}</td></tr>`;
   }
   return rows;
 }
 
 function renderSkill() {
   const sk = S.skill, models = S.meta.models;
-  $('skillTable').innerHTML = skillTableRows(sk.reference, sk.models, models);
+  $('skillTable').innerHTML = skillTableRows(sk, models);
   $('skillStar').hidden = !models.some(mo => mo.star);
   $('skillDrop2020').hidden = S.meta.years.includes(2020);
-  $('winNote').textContent = 'OnsetCast gives sharper, more skilful forecasts than the blended model for onsets in '
-    + (S.meta.spatial === '2x2' ? 'week 1' : 'weeks 1 and 2') + ', and is on par with it for later onsets. Overall this makes OnsetCast’s forecasts more accurate.';
+  $('downNote').hidden = S.meta.spatial !== '2x2';
+  $('retrainWho').textContent = S.meta.spatial === '2x2' ? 'AIFS-only blended model' : 'Blended model';
+  $('gridNote').innerHTML = S.meta.spatial === '2x2'
+    ? '<b>Grid cells:</b> as defined in the blended model paper<span class="cites">[<a href="#ref5">5</a>]</span>.'
+    : S.meta.temporal === 'weekly'
+      ? '<b>Grid cells:</b> the same region as in the blended model paper<span class="cites">[<a href="#ref5">5</a>]</span>.'
+      : '<b>Grid cells:</b> most of India, except regions with inconsistent onsets (e.g. the rain-shadow region).';
+  $('trainNote').hidden = S.meta.spatial === '2x2';   // the 2° blends are fitted on other files and years
+  $('winNote').innerHTML = 'OnsetCast gives <b>sharper, more skilful forecasts</b> than the blended model for onsets in <b>'
+    + (S.meta.spatial === '2x2' ? 'week 1' : 'weeks 1 and 2') + '</b>, and is <b>on par</b> with it for later onsets. Overall this makes OnsetCast’s forecasts <b>more accurate</b>.';
 
   // the years with an explanation in the matrix section (those OnsetCast is behind the blend in)
-  const lost = Object.keys(WM_MARKS[S.ds] || {}).filter(k => /^[0-9]{4}$/.test(k) && !WM_MARKS[S.ds][k].text);
+  const lost = wmLostYears(WM_CARD_MIN[S.ds] || 0);
   $('yearNote').hidden = !lost.length;
-  $('yearNote').innerHTML = lost.length ? 'See the <a href="#weekmatrix">Probabilistic Confusion Matrix</a> section for why OnsetCast loses to the blended model in '
+  $('yearNote').innerHTML = lost.length ? 'See the <a href="#weekmatrix">Probabilistic Confusion Matrix</a> section for why OnsetCast loses to ' + wmBaseName() + ' in '
     + (lost.length > 1 ? lost.slice(0, -1).join(', ') + ' and ' : '') + lost[lost.length - 1] + '.' : '';
 
   const yrs = [];
@@ -275,27 +303,24 @@ function renderSkill() {
   // years in which OnsetCast was trained several times: the point is the mean of the runs, the bar one standard deviation
   const sb = sk.seed_bars || { years: {} }, sbYears = Object.keys(sb.years).sort();
   const seedPt = (key, y, m) => (key === sb.model && sb.years[y]) ? sb.years[y][m] : null;
-  $('seedNote').hidden = !sbYears.length;
   const sbList = (sbYears.length > 1 ? sbYears.slice(0, -1).join(', ') + ' and ' : '') + sbYears[sbYears.length - 1];
-  const hindLast = sbYears.length ? yrs[yrs.indexOf(+sbYears[0]) - 1] : null;
-  $('seedNote').innerHTML = !sbYears.length ? '' : (hindLast == null ? '' : '<b>Hindcast years (' + yrs[0] + '–' + hindLast + '):</b> scored by leave-one-year-out cross validation: each year is forecast by a version of OnsetCast that was trained without it.<br>')
-    + '<b>Forecast scenario (' + sbYears[0] + '–' + sbYears[sbYears.length - 1] + '):</b> in ' + sbList
-    + ' OnsetCast was trained only on the years before the one it forecasts, to simulate a real forecast setup. It was trained ' + sb.n_seeds + ' times from different random starts: its point is the mean of the runs and the bar is ± one standard deviation.';
+  const hindLast = sbYears.length ? yrs[yrs.indexOf(+sbYears[0]) - 1] : yrs[yrs.length - 1];   // no forecast years: every year is a hindcast
+  $('seedNote').hidden = false;
+  $('seedNote').innerHTML = (hindLast == null ? '' : '<b>Hindcast years (' + yrs[0] + '–' + hindLast + '):</b> scored by leave-one-year-out cross validation: each year is forecast by a version of OnsetCast that was trained without it.' + (sbYears.length ? '<br>' : ''))
+    + (!sbYears.length ? '' : '<b>Forecast scenario (' + sbYears[0] + '–' + sbYears[sbYears.length - 1] + '):</b> in ' + sbList
+    + ' OnsetCast was trained only on the years before the one it forecasts, to simulate a real forecast setup. It was trained ' + sb.n_seeds + ' times from different random starts: its point is the mean of the runs and the bar is ± one standard deviation.');
   // the forecast years (those with seed runs): a band on the by-year charts and its legend
   const bandIdx = sbYears.map(y => yrs.indexOf(+y)).filter(i => i >= 0);
   const f0 = bandIdx.length ? Math.min(...bandIdx) : -1;
   // the years before them are hindcast years (each forecast by a model that did not train on it)
-  const bands = f0 < 0 ? null : (f0 > 0 ? [{ from: 0, to: f0 - 1, color: BAND_HIND, opacity: 0.13 }] : [])
+  const bands = f0 < 0 ? [{ from: 0, to: yrs.length - 1, color: BAND_HIND, opacity: 0.13 }] : (f0 > 0 ? [{ from: 0, to: f0 - 1, color: BAND_HIND, opacity: 0.13 }] : [])
     .concat([{ from: f0, to: Math.max(...bandIdx), color: BAND, opacity: 0.22 }]);
   const sw = (c, o, t) => `<span><svg width="22" height="12" aria-hidden="true"><rect x="0" y="0" width="22" height="12" rx="2" fill="${c}" opacity="${o}"/></svg>${t}</span>`;
-  $('yearLegend').hidden = !bands;
-  $('yearLegend').innerHTML = bands ? (f0 > 0 ? sw(BAND_HIND, 0.3, `Hindcast years (${yrs[0]}–${yrs[f0 - 1]})`) : '')
-    + sw(BAND, 0.45, `Forecast scenario (${sbYears[0]}–${sbYears[sbYears.length - 1]})`) : '';
+  $('yearLegend').innerHTML = (f0 ? sw(BAND_HIND, 0.3, `Hindcast years (${yrs[0]}–${f0 > 0 ? yrs[f0 - 1] : yrs[yrs.length - 1]})`) : '')
+    + (f0 < 0 ? '' : sw(BAND, 0.45, `Forecast scenario (${sbYears[0]}–${sbYears[sbYears.length - 1]})`));
   $('skillYear').innerHTML = metrics.map((mt, i) => `<div class="card"><h4>${mt[1]} <small>↑ higher is better</small></h4><div id="sy${i}"></div></div>`).join('');
   $('skillWindow').innerHTML = metrics.map((mt, i) => `<div class="card"><h4>${mt[1]} <small>↑ higher is better</small></h4><div id="sw${i}"></div></div>`).join('');
   const wins = sk.models[models[0].key].windows;
-  $('winTitle').textContent = S.meta.temporal === 'weekly'
-    ? 'By the week the observed onset fell in' : 'By lead of the observed onset (days after the init date)';
   metrics.forEach((mt, i) => {
     lineChart($('sy' + i), {
       cats: yrs.map(y => y == null ? '' : String(y)), tickEvery: 4, lastTick: true, zero: mt[2], aria: mt[1] + ' by year', bands,
@@ -333,37 +358,83 @@ function wmOptions() {
   const all = S.wm.years.map(String);
   const opts = [['all', all[0] + '–' + all[all.length - 1] + ', all years pooled']].concat(all.map(y => [y, y]));
   $('selWmYears').innerHTML = opts.map(o => `<option value="${o[0]}">${esc(o[1])}</option>`).join('');
-  $('selWmYears').value = 'all';
+  const want = new URLSearchParams(location.search).get('wmy');   // a link can open the matrix on one year
+  $('selWmYears').value = all.includes(want) ? want : 'all';
   $('wmDaily').textContent = S.meta.temporal === 'daily' ? ' The daily probabilities are summed to weeks.' : '';
 }
 
-/* the years in which OnsetCast is behind the blend: the
-   cells [row, column] (1-based) that show where it loses, and the line that explains them.
-   An entry with "panels" and "text" marks those models' panels and shows its own line (a year
-   explained against another model than the blend); it is not listed as a year lost to the blend */
-const WM_LATE = 'for onsets in weeks 3 and 4 it leaves more probability on “later” than the blended model (too late), and for week-3 onsets less on week 3 itself.';
+/* hand-written entries of the matrix section: a year explained against another model than the blend
+   ("panels" = the panels its cells are marked in, "text" = its line). The years lost to the blend
+   and their reasons are worked out from the data (wmLostYears, wmWhy). */
 const WM_MARKS = {
   daily_0p25: {
-    only: 'the only years it is behind (2002, 2020, 2025)',
-    2002: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blended model, so it calls the onset too early during the long wait.' },
-    2020: { cells: [[3, 5], [4, 5], [3, 3]], why: WM_LATE },
-    2025: { cells: [[3, 5], [4, 5], [3, 3]], why: WM_LATE },
     2026: { cells: [[5, 5]], panels: ['ee', 'final'], text: 'Red Squares: OnsetCast left less probability on “later” (0.635) than evolving expectations (0.657): it expected the rains sooner than they came.' },
-  },
-  weekly_0p25: {
-    2002: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blended model, so it calls the onset too early during the long wait.' },
-    2004: { cells: [[5, 5]], why: 'for onsets later than week 4 it leaves less probability on “later” than the blended model, so it calls the onset too early.' },
-    2024: { cells: [[5, 5], [3, 3]], why: 'it is behind on the Brier score only (on RPS it is ahead): for onsets later than week 4 it leaves less probability on “later” than the blended model (too early), and for week-3 onsets slightly less on week 3 itself.' },
-    2025: { cells: [[3, 5], [4, 5]], why: 'for onsets in weeks 3 and 4 it leaves more probability on “later” than the blended model (too late).' },
   },
 };
 
+/* The years OnsetCast is behind the blended model in (Brier skill score, the values of the by-year
+   chart: the mean of the training runs where there are several) and, per year, one sentence that
+   says why, worked out from the matrix data: the rows (week of the observed onset) that carry most
+   of its Brier-score deficit, and whether its probability sits too early or too late there. */
+function wmBase() { return S.wm && S.wm.models.blend2 ? 'blend2' : 'blend'; }
+function wmBaseName() { return wmBase() === 'blend2' ? 'the AIFS-only blended model' : 'the blended model'; }
+function wmBss(key, y, mean) {
+  const sb = S.skill.seed_bars;
+  if (mean && sb && sb.model === key && sb.years[y]) return sb.years[y].bss[0];
+  const p = S.skill.models[key].per_year[y];
+  return p ? p.bss : null;
+}
+/* the card under the skill columns names only the years lost by at least this much Brier skill score
+   (about twice the spread between training runs: 0.002 daily, 0.010 weekly); the matrix explains every lost year */
+const WM_CARD_MIN = { daily_0p25: 0.004, weekly_0p25: 0.02, weekly_2x2: 0.02 };
+function wmLostYears(min = 0) {
+  if (!S.wm || !S.wm.models.final || !S.wm.models.final.bs || !S.skill.models[wmBase()]) return [];
+  return S.wm.years.filter(y => { const a = wmBss('final', y, true), b = wmBss(wmBase(), y, false); return a != null && b != null && a < b && b - a >= min; });
+}
+function wmWhy(y) {
+  if (!wmLostYears().includes(+y)) return null;
+  const i = S.wm.years.indexOf(+y), F = S.wm.models.final, B = S.wm.models[wmBase()];
+  const d = [0, 1, 2, 3, 4].map(w => [0, 1, 2, 3, 4].map(b => F.n[i][w] && B.n[i][w] ? F.sum[i][w][b] / F.n[i][w] - B.sum[i][w][b] / B.n[i][w] : 0));
+  const rows = [0, 1, 2, 3, 4].map(w => [w, F.bs[i][w] - B.bs[i][w]]).filter(r => r[1] > 0).sort((a, b) => b[1] - a[1]);
+  const total = rows.reduce((t, r) => t + r[1], 0);
+  const picked = [];
+  for (let k = 0, cum = 0; k < rows.length && k < 3 && cum < 0.6 * total; k++) { picked.push(rows[k][0]); cum += rows[k][1]; }
+  const cells = [], groups = { late: [], early: [], later: [] };
+  const best = (w, bs) => bs.reduce((a, b) => (d[w][b] > d[w][a] ? b : a), bs[0]);
+  for (const w of picked) {
+    if (w === 4) { groups.later.push(w); cells.push([5, 5]); continue; }
+    const after = [1, 2, 3, 4].filter(b => b > w), before = [0, 1, 2, 3].filter(b => b < w);
+    const late = after.reduce((t, b) => t + d[w][b], 0), early = before.reduce((t, b) => t + d[w][b], 0);
+    if (Math.max(late, early) <= 0) continue;   // no shift to either side: the matrix does not show why
+    const side = late >= early ? after : before;
+    groups[late >= early ? 'late' : 'early'].push(w);
+    cells.push([w + 1, best(w, side) + 1]);
+    if (d[w][w] < 0) cells.push([w + 1, w + 1]);
+  }
+  const weeks = ws => { const v = ws.slice().sort().map(w => w + 1); return (v.length > 1 ? 'weeks ' + v.slice(0, -1).join(', ') + ' and ' : 'week ') + v[v.length - 1]; };
+  const parts = [];
+  for (const w of picked) {   // in the order of the deficit
+    const g = w === 4 ? 'later' : groups.late.includes(w) ? 'late' : groups.early.includes(w) ? 'early' : null;
+    if (!g) continue;
+    if (!groups[g].length) continue;
+    parts.push(g === 'later' ? 'for onsets later than week 4 it puts less probability on “later” (too early)'
+      : `for onsets in ${weeks(groups[g])} it puts more probability on ${g === 'late' ? 'later' : 'earlier'} weeks (too ${g})`);
+    groups[g] = [];
+  }
+  if (!parts.length) return null;
+  const meanOnly = wmBss('final', y, false) >= wmBss(wmBase(), y, false);
+  return { cells, reason: parts.join(', and '), text: `in ${y} OnsetCast is behind ${wmBaseName()}${meanOnly ? ' on the mean of its training runs' : ''} because ${parts.join(', and ')}.` };
+}
+
 function renderWeekMatrix() {
   const sel = $('selWmYears').value;
-  const mark = (WM_MARKS[S.ds] || {})[sel] || null;
-  const marked = (w, b) => !!mark && mark.cells.some(c => c[0] === w + 1 && c[1] === b + 1);
+  const extra = (WM_MARKS[S.ds] || {})[sel] || null, why = sel === 'all' ? null : wmWhy(sel);
+  const mark = extra || why;
+  const has = (cs, w, b) => cs.some(c => c[0] === w + 1 && c[1] === b + 1);
+  // the worked-out cells are marked in OnsetCast's panel, a hand-written entry's in the panels it names
+  const markedIn = (key, w, b) => (!!why && key === 'final' && has(why.cells, w, b)) || (!!extra && extra.panels.includes(key) && has(extra.cells, w, b));
   $('wmMarks').hidden = !mark;
-  $('wmMarks').textContent = mark && mark.text ? mark.text : mark ? 'Red squares: where OnsetCast loses to the blended model in ' + sel + (WM_MARKS[S.ds].only ? ', ' + WM_MARKS[S.ds].only : '') + '. In ' + sel + ' ' + mark.why + ' Compare the same cells in the blended model’s panel.' : '';
+  $('wmMarks').textContent = !mark ? '' : extra ? extra.text + (why ? ' It is also behind ' + wmBaseName() + ', because ' + why.reason + '.' : '') : 'Red squares: ' + why.text;
   const yis = S.wm.years.map((y, i) => [String(y), i]).filter(p => sel === 'all' || p[0] === sel).map(p => p[1]);
   const cols = ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Later'];
   const mats = [];
@@ -395,7 +466,7 @@ function renderWeekMatrix() {
   };
   $('wmGrid').innerHTML = mats.map(m => `<div class="card"><h4><span class="dot" style="background:${STYLE[m.mo.key].color}"></span>${esc(m.mo.label)}</h4>
     <table class="heat"><thead><tr><th>Observed onset in</th>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${
-    m.p.map((r, w) => `<tr><th>${w < 4 ? 'Week ' + (w + 1) : 'Later'}<small>${fmtN(m.n[w])} forecasts</small></th>${r.map((v, b) => cell(v, b === w, (mark && mark.panels ? mark.panels.includes(m.mo.key) : m.mo.key === 'final') && marked(w, b))).join('')}</tr>`).join('')
+    m.p.map((r, w) => `<tr><th>${w < 4 ? 'Week ' + (w + 1) : 'Later'}<small>${fmtN(m.n[w])} forecasts</small></th>${r.map((v, b) => cell(v, b === w, markedIn(m.mo.key, w, b))).join('')}</tr>`).join('')
     }</tbody></table></div>`).join('') || '<p class="note">No forecasts for this selection.</p>';
 }
 
@@ -672,7 +743,6 @@ const VZ_YEARS = [
   [2025, 'the earliest start, then a pause', 'The earliest start in the record, then a pause before the advance resumed. OnsetCast is slightly behind the blended model in this year.'],
   [2026, 'a slow advance', 'The most recent season. The rains reached Kerala a few days late and moved north slowly, reaching most of the centre and the north only around the end of June.'],
 ];
-const VZ_ROLE = { ee: 'Historical record', blend: 'Operational model', blend2: 'Operational model', final: 'This work' };
 const V = { year: '2009', date: null, h: 2, fc: null, key: null, timer: null };
 
 function seqColor(t) {   // 0 = almost white, 1 = dark blue
@@ -694,23 +764,13 @@ function buildViz() {
   vzStop();
   const yrs = VZ_YEARS.filter(y => me.years.includes(y[0]));
   if (!yrs.some(y => String(y[0]) === V.year)) V.year = String(yrs[0][0]);
-  $('vzYear').innerHTML = yrs.map(y => `<option value="${y[0]}">${y[0]}: ${y[1]}</option>`).join('');
+  $('vzYear').innerHTML = yrs.slice().sort((a, b) => a[0] - b[0]).map(y => `<option value="${y[0]}">${y[0]}: ${y[1]}</option>`).join('');
   $('vzYear').value = V.year;
   $('vzH').value = V.h;
-  $('vzRamp').style.background = `linear-gradient(to right, ${seqColor(0)}, ${seqColor(1)})`;
-  // [key, name, colour, what kind of source it is, starred: a blend retrained with AIFS-only forecasts]
-  const cards = [['obs', 'True Outcome', '#191919', 'IMD gridded rainfall', false]].concat(
-    me.models.map(mo => [mo.key, mo.label, STYLE[mo.key].color, VZ_ROLE[mo.key] || '', /^blend/.test(mo.key) && !!mo.star]));
-  const card = k => `<div class="mapcard"><h4><span class="dot" style="background:${k[2]}"></span><span><small>${esc(k[3])}</small>${esc(k[1])}${k[4] ? '*' : ''}</span></h4><canvas id="vzc-${k[0]}"></canvas></div>`;
-  // every map the same size: both boxes have 23 px of border and padding, the gaps are 12 px
-  const nf = me.models.length;
-  $('vzMaps').style.setProperty('--n', nf);
-  $('vzMaps').style.gridTemplateColumns = `calc((100% - 46px - ${nf * 12}px) / ${nf + 1} + 23px) minmax(0, 1fr)`;
-  $('vzMaps').innerHTML = `<div class="ogroup"><div class="gtitle">Observed</div>${card(cards[0])}</div>` +
-    `<div class="fgroup"><div class="gtitle">Forecast</div><div class="fgrid">${cards.slice(1).map(card).join('')}</div></div>`;
-  $('vzStarNote').hidden = !cards.some(k => k[4]);
-  for (const k of cards) {
-    const cv = $('vzc-' + k[0]);
+  // one map, the true outcome; hovering a cell shows the chance every model gave (user, 2026-12-22)
+  const cv = $('vzc-obs');
+  if (!cv.dataset.wired) {
+    cv.dataset.wired = '1';
     cv.addEventListener('mousemove', ev => vzTip(cellAt(cv, ev), ev));
     cv.addEventListener('mouseleave', hideTip);
     cv.addEventListener('click', ev => vzTip(cellAt(cv, ev), ev));   // a tap, where nothing hovers
@@ -720,7 +780,7 @@ function buildViz() {
 }
 
 function vzTexts() {
-  $('vzH1').textContent = vzWeeks(); $('vzH2').textContent = vzWeeks(); $('vzH3').textContent = vzWeeks();
+  $('vzH2').textContent = vzWeeks();
 }
 function vzShowDate() {
   $('vzDate').value = S.meta.dates[V.year].indexOf(V.date);
@@ -756,7 +816,7 @@ function vzDraw() {
   const me = S.meta, d = me.cell_deg, nc = nCells(), gap = d >= 1 ? 1 : 0, days = V.h * 7;
   const leads = new Array(nc);
   for (let c = 0; c < nc; c++) leads[c] = vzLead(c);
-  ['obs'].concat(me.models.map(mo => mo.key)).forEach((k, i) => {
+  ['obs'].forEach((k, i) => {
     const cv = $('vzc-' + k);
     if (!cv) return;
     const { w, h, dpr } = sizeCanvas(cv), ctx = cv.getContext('2d');
@@ -840,7 +900,7 @@ function spatialOptions() {
 }
 
 /* touch screens: a tap on a map opens the numbers box, a tap anywhere else closes it */
-if (matchMedia('(hover: none)').matches) $('vzHow').textContent = 'Tap any map';
+if (matchMedia('(hover: none)').matches) $('vzHow').textContent = 'Tap the map';
 document.addEventListener('click', ev => { if (!ev.target.closest('#vzMaps canvas, .cites a')) hideTip(); });
 
 /* a reference number shows its entry of the list at the bottom: on hover, and on a tap where nothing hovers */
