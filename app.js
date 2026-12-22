@@ -282,20 +282,32 @@ function renderSkill() {
   $('skillDrop2020').hidden = S.meta.years.includes(2020);
   $('downNote').hidden = S.meta.spatial !== '2x2';
   $('retrainWho').textContent = S.meta.spatial === '2x2' ? 'AIFS-only blended model' : 'Blended model';
+  $('retrainHow').textContent = S.meta.spatial === '2x2' ? ', at its own resolution (weekly forecasts at 2°), with AIFS forecasts only'
+    : S.meta.temporal === 'weekly' ? ', applied at 0.25° (weekly forecasts)' : ', extended to daily forecasts at 0.25°';
   $('gridNote').innerHTML = S.meta.spatial === '2x2'
     ? '<b>Grid cells:</b> as defined in the blended model paper<span class="cites">[<a href="#ref5">5</a>]</span>.'
     : S.meta.temporal === 'weekly'
       ? '<b>Grid cells:</b> the same region as in the blended model paper<span class="cites">[<a href="#ref5">5</a>]</span>.'
       : '<b>Grid cells:</b> most of India, except regions with inconsistent onsets (e.g. the rain-shadow region).';
+  $('blendHere').textContent = S.meta.spatial === '2x2' ? 'Shown here: the published model and a version with AIFS forecasts only.'
+    : S.meta.temporal === 'weekly' ? 'Shown here: the same method refitted at 0.25°, with AIFS forecasts only.'
+      : 'Shown here: the same method extended to daily forecasts at 0.25°, with AIFS forecasts only.';
   $('trainNote').hidden = S.meta.spatial === '2x2';   // the 2° blends are fitted on other files and years
   $('winNote').innerHTML = 'OnsetCast gives <b>sharper, more skilful forecasts</b> than the blended model for onsets in <b>'
     + (S.meta.spatial === '2x2' ? 'week 1' : 'weeks 1 and 2') + '</b>, and is <b>on par</b> with it for later onsets. Overall this makes OnsetCast’s forecasts <b>more accurate</b>.';
 
   // the years with an explanation in the matrix section (those OnsetCast is behind the blend in)
   const lost = wmLostYears(WM_CARD_MIN[S.ds] || 0);
-  $('yearNote').hidden = !lost.length;
-  $('yearNote').innerHTML = lost.length ? 'See the <a href="#weekmatrix">Probabilistic Confusion Matrix</a> section for why OnsetCast loses to ' + wmBaseName() + ' in '
-    + (lost.length > 1 ? lost.slice(0, -1).join(', ') + ' and ' : '') + lost[lost.length - 1] + '.' : '';
+  // the two latest seasons: why OnsetCast is behind the blend in them, worked out as in the matrix section
+  const allLost = wmLostYears(), rec = [2025, 2026].filter(y => allLost.includes(y));
+  const ylink = y => `<a href="#weekmatrix" data-wmy="${y}">${y}</a>`;
+  const list = a => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' : '') + a[a.length - 1];
+  $('yearNote').hidden = !lost.length && !rec.length;
+  $('yearNote').innerHTML = (lost.length ? 'See the <a href="#weekmatrix">Probabilistic Confusion Matrix</a> section for why OnsetCast’s Brier skill score loses to ' + wmBaseName() + ' in '
+    + list(lost.map(ylink)) + '.' : '')
+    + (!rec.length ? '' : (lost.length ? '<br>' : '') + '<b>Recent seasons:</b> OnsetCast’s Brier skill score is behind that of ' + wmBaseName() + ' in ' + list(rec.map(ylink)) + '.'
+      + rec.map(y => { const w = wmWhy(y); return w ? ' In ' + y + ' it expected the rains ' + esc(w.short) + '.' : ''; }).join('')
+      + (lost.length ? '' : ' See the <a href="#weekmatrix">Probabilistic Confusion Matrix</a>.'));
 
   const yrs = [];
   for (let y = sk.years[0]; y <= sk.years[sk.years.length - 1]; y++) yrs.push(y);
@@ -412,6 +424,10 @@ function wmWhy(y) {
     if (d[w][w] < 0) cells.push([w + 1, w + 1]);
   }
   const weeks = ws => { const v = ws.slice().sort().map(w => w + 1); return (v.length > 1 ? 'weeks ' + v.slice(0, -1).join(', ') + ' and ' : 'week ') + v[v.length - 1]; };
+  // the card's short form: where it expected the rains against where they came
+  const short = picked.map(w => w === 4 ? 'in week 3/4 when they came beyond 4 weeks'   // fixed wording (user, 2026-12-22)
+    : groups.late.includes(w) ? `beyond week ${w + 1} when they came in week ${w + 1}`
+      : groups.early.includes(w) ? `before week ${w + 1} when they came in week ${w + 1}` : null).filter(Boolean);
   const parts = [];
   for (const w of picked) {   // in the order of the deficit
     const g = w === 4 ? 'later' : groups.late.includes(w) ? 'late' : groups.early.includes(w) ? 'early' : null;
@@ -423,7 +439,7 @@ function wmWhy(y) {
   }
   if (!parts.length) return null;
   const meanOnly = wmBss('final', y, false) >= wmBss(wmBase(), y, false);
-  return { cells, reason: parts.join(', and '), text: `in ${y} OnsetCast is behind ${wmBaseName()}${meanOnly ? ' on the mean of its training runs' : ''} because ${parts.join(', and ')}.` };
+  return { cells, reason: parts.join(', and '), short: short.join(', and '), text: `in ${y} OnsetCast is behind ${wmBaseName()}${meanOnly ? ' on the mean of its training runs' : ''} because ${parts.join(', and ')}.` };
 }
 
 function renderWeekMatrix() {
@@ -740,7 +756,7 @@ const VZ_YEARS = [
   [2023, 'a late start, then a fast sweep', 'The rains reached Kerala a week late, then covered the south and the north almost together.'],
   [2009, 'an early start, then a long stall', 'The rains reached Kerala early, then stalled for weeks: a drought year.'],
   [2021, 'quick in the south, a long wait in the north', 'The rains covered the south and the centre quickly, then kept the north waiting into July.'],
-  [2025, 'the earliest start, then a pause', 'The earliest start in the record, then a pause before the advance resumed. OnsetCast is slightly behind the blended model in this year.'],
+  [2025, 'a very early start, then a pause', 'The earliest start since 2009, then a pause before the advance resumed. OnsetCast’s Brier skill score is slightly behind the blended model’s in this year.'],
   [2026, 'a slow advance', 'The most recent season. The rains reached Kerala a few days late and moved north slowly, reaching most of the centre and the north only around the end of June.'],
 ];
 const V = { year: '2009', date: null, h: 2, fc: null, key: null, timer: null };
@@ -990,6 +1006,11 @@ $('selDate').addEventListener('input', ev => { S.date = S.meta.dates[S.year][+ev
 $('selModel').addEventListener('change', ev => { S.model = ev.target.value; fillRefs(); redraw(); });
 $('selRef').addEventListener('change', ev => { S.ref = ev.target.value; redraw(); });
 $('selWmYears').addEventListener('change', renderWeekMatrix);
+/* a link to the matrix that names a year opens the matrix on that year */
+document.addEventListener('click', ev => {
+  const a = ev.target.closest('a[data-wmy]');
+  if (a && [...$('selWmYears').options].some(o => o.value === a.dataset.wmy)) { $('selWmYears').value = a.dataset.wmy; renderWeekMatrix(); }
+});
 $('selOver').addEventListener('change', ev => { S.over = ev.target.value; redraw(); });
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape' && S.pinned) { S.pinned = false; $('cellWin').classList.remove('pinned'); setHover(-1); }

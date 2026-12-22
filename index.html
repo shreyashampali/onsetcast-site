@@ -13,7 +13,10 @@
 <div class="hero" id="top">
   <div class="wrap">
     <h1>OnsetCast: Probabilistic Monsoon Onset Forecasts over India</h1>
-    <p class="sub">Forecasts of when the monsoon rains arrive, for every 25 km grid cell, up to four weeks ahead.</p>
+    <p class="sub">Forecasts of when the monsoon rains arrive, at 25 km grid cells, up to four weeks ahead.</p>
+    <p class="author" id="author"><b>Shreyas Hampali</b>, Independent Researcher &middot;
+      Email: <a href="mailto:shreyas.hampali@gmail.com">shreyas.hampali@gmail.com</a> &middot;
+      Website: <a href="https://shreyashampali.github.io/" target="_blank" rel="noopener">shreyashampali.github.io</a></p>
     <div class="stats">
       <div><b>25 km</b><span>grid cells across India</span></div>
       <div><b>Daily and weekly</b><span>forecasts, up to four weeks ahead</span></div>
@@ -42,9 +45,9 @@
     </div>
     <div>
       <h3><svg class="ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16"/><path d="M7 15l4-4 3 3 5-7"/></svg>What the results show</h3>
-      <p>Over the monsoon seasons from 2000 to 2026, OnsetCast is more skilful than the operational
+      <p>Over the monsoon seasons from 2000 to 2026, OnsetCast is more skilful than the
         <b>blended model</b><span class="cites">[<a href="#ref5">5</a>]</span>, a statistical blend of AI weather
-        forecasts with climatology:</p>
+        forecasts with climatology that is in operational use as weekly forecasts at 2°:</p>
       <ul>
         <li><b>Higher skill:</b> its Brier skill score is higher by <b>51%</b> (daily) and <b>22%</b> (weekly)
           at 0.25°, and by <b>21%</b> at 2° (AIFS-only blend).</li>
@@ -87,6 +90,7 @@
       on each of the next 28 days (or in each of the next 4 weeks), and a probability that they set in later.
       The forecast is then compared with the onset date that was observed. Three scores measure how good these
       probabilities are; for all three, higher is better.</p>
+    <div class="strip">Evaluation metrics</div>
     <div class="terms">
       <div class="card term">
         <h4>Brier skill score (BSS)</h4>
@@ -108,7 +112,7 @@
         <p class="range"><b>0.5</b> random guess &middot; <b>1</b> perfect</p>
       </div>
     </div>
-    <p class="note">OnsetCast is compared with three baselines:</p>
+    <div class="strip">Baselines</div>
     <div class="terms">
       <div class="card term">
         <h4>Static climatology</h4>
@@ -124,13 +128,14 @@
       </div>
       <div class="card term">
         <h4>Blended model<span class="cites">[<a href="#ref5">5</a>]</span></h4>
-        <p>An operational model: a statistical blend of the rain forecasts of AI weather models with
-          climatology. It is the model OnsetCast has to beat.</p>
+        <p>A statistical blend of the rain forecasts of AI weather models with climatology. It is in
+          operational use as weekly forecasts at 2° (NeuralGCM and AIFS forecasts). <span id="blendHere"></span>
+          It is the model OnsetCast has to beat.</p>
       </div>
     </div>
     <p class="note"><b>Skill by lead time</b> shows the same scores with the forecasts grouped by how far ahead
       the observed onset was on the forecast date.</p>
-    <p class="note">2010 is dropped because of ambiguous IMD rainfall information for that year.<span id="skillDrop2020" hidden> 2020 is also dropped at 2°: the 2° IMD rainfall and onset dates of that year disagree with the 0.25° ones.</span></p>
+    <p class="note">2010 is dropped because IMD&rsquo;s 0.25° and 1° gridded rainfall products give different onset dates in 64% of the grid cells in that year.<span id="skillDrop2020" hidden> 2020 is also dropped at 2°: the 2° IMD rainfall and onset dates of that year disagree with the 0.25° ones.</span></p>
     <div class="skill3">
       <h3>Skill by year</h3>
       <div class="legend" id="yearLegend" aria-label="Shaded years"></div>
@@ -172,7 +177,7 @@
     <div class="callouts">
       <div class="callout">
         <ul>
-          <li><b><span id="retrainWho">Blended model</span>:</b> retrained from the official code<span class="cites">[<a href="#ref6">6</a>]</span>.</li>
+          <li><b><span id="retrainWho">Blended model</span>:</b> retrained from the official code<span class="cites">[<a href="#ref6">6</a>]</span><span id="retrainHow"></span>.</li>
           <li id="trainNote" hidden><b>Training data:</b> AIFS single v2<span class="cites">[<a href="#ref4">4</a>]</span> forecasts and IMD gridded rainfall data, 1940 to 2025, for both models.</li>
           <li id="downNote" hidden><b>OnsetCast at 2°:</b> its 0.25° forecasts, downsampled.</li>
           <li id="gridNote"></li>
@@ -287,17 +292,19 @@
     <div>
       <h3>Data and method</h3>
       <ul>
-        <li>Observed onset: IMD gridded rainfall, with the rule-based onset definition.</li>
+        <li>Observed onset: worked out for each grid cell from IMD gridded daily rainfall (the 0.25° product; on the 2°
+          page, the 1° product regridded to 2°), with the rainfall rule of the blended model
+          paper<span class="cites">[<a href="#ref5">5</a>]</span>. It is not IMD&rsquo;s declared onset (the northern limit
+          of the monsoon).</li>
         <li>Forecast input: the precipitation forecasts of ECMWF's AIFS.</li>
         <li>Init dates: every Monday and Thursday from May 1 to July 31.</li>
-        <li>Every model on a page is scored on the same cells and years.</li>
       </ul>
     </div>
     <div class="refs" id="references">
     <h3>References</h3>
     <ol>
-      <li id="ref1">Fiona Burlig, Amir Jina, Erin Kelley and Gregory Lane, Long-range forecasts as climate adaptation: Experimental evidence from developing-country agriculture, SSRN Electronic Journal, January 2024.</li>
-      <li id="ref2">Xavier Giné, Forecasting when it matters: Evidence from semi-arid India, 2009.</li>
+      <li id="ref1">Fiona Burlig, Amir Jina, Erin M. Kelley, Gregory Lane and Harshil Sahai, Long-range forecasts as climate adaptation: Experimental evidence from developing-country agriculture, NBER Working Paper 32173, 2024.</li>
+      <li id="ref2">Xavier Giné, Robert M. Townsend and James Vickery, Forecasting when it matters: Evidence from semi-arid India, working paper, 2009.</li>
       <li id="ref3">Liu et al., <a href="https://arxiv.org/abs/2201.03545" target="_blank" rel="noopener">A ConvNet for the 2020s</a>, CVPR 2022.</li>
       <li id="ref4">Lang et al., <a href="https://arxiv.org/abs/2406.01465" target="_blank" rel="noopener">AIFS – ECMWF's data-driven forecasting system</a>, 2024; model <a href="https://huggingface.co/ecmwf/aifs-single-2.0" target="_blank" rel="noopener">ecmwf/aifs-single-2.0</a>.</li>
       <li id="ref5">Aitken et al., <a href="https://arxiv.org/abs/2603.07893" target="_blank" rel="noopener">Designing probabilistic AI monsoon forecasts to inform agricultural decision-making</a>, 2026.</li>
